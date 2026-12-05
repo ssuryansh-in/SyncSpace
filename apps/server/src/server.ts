@@ -9,6 +9,8 @@ import { closeDb, getDb } from "./db/index.js";
 import { PostgresListenerService } from "./services/listener.js";
 import { MembershipConsumerService } from "./services/membership-consumer.js";
 import { DeliveryEngine } from "./services/delivery.js";
+import { WebSocketGateway } from "./realtime/index.js";
+import { getAuth } from "./auth/index.js";
 
 export interface StartServerOptions {
   config?: Partial<EnvConfig>;
@@ -18,6 +20,7 @@ export interface StartServerOptions {
   listener?: PostgresListenerService | null;
   membershipConsumer?: MembershipConsumerService | null;
   deliveryEngine?: DeliveryEngine | null;
+  gateway?: WebSocketGateway | null;
 }
 
 export interface ServerHandle {
@@ -27,6 +30,7 @@ export interface ServerHandle {
   listener?: PostgresListenerService;
   membershipConsumer?: MembershipConsumerService;
   deliveryEngine?: DeliveryEngine;
+  gateway?: WebSocketGateway;
 }
 
 /**
@@ -89,6 +93,24 @@ export async function startServer(
     }
   }
 
+  let gateway: WebSocketGateway | null = null;
+  if (options.gateway !== null) {
+    if (options.gateway) {
+      gateway = options.gateway;
+    } else if (deliveryEngine) {
+      gateway = new WebSocketGateway({
+        auth: getAuth(),
+        deliveryEngine,
+        allowedOrigins: env.ALLOWED_ORIGINS,
+        db: getDb(),
+        limits: {
+          shutdownTimeoutMs,
+          maxConnections: env.WS_MAX_CONNECTIONS,
+        },
+      });
+    }
+  }
+
   // Await dedicated PostgreSQL listener startup before binding network port if configured
   if (listener) {
     try {
@@ -132,6 +154,9 @@ export async function startServer(
       const onStartupError = async (err: Error) => {
         if (!isStarted) {
           nodeServer.off("listening", onListening);
+          if (gateway) {
+            await gateway.shutdown(shutdownTimeoutMs).catch(() => {});
+          }
           if (deliveryEngine) {
             await deliveryEngine.stop().catch(() => {});
           }
@@ -144,6 +169,16 @@ export async function startServer(
           reject(err);
         }
       };
+
+      if (gateway) {
+        nodeServer.on("upgrade", (req, socket, head) => {
+          gateway!.handleUpgrade(req, socket, head).catch((err) => {
+            if (!socket.destroyed) {
+              socket.destroy();
+            }
+          });
+        });
+      }
 
     const onListening = () => {
       isStarted = true;
@@ -170,7 +205,12 @@ export async function startServer(
         isShuttingDown = true;
 
         shutdownPromise = (async () => {
-          // 1. Drain and close HTTP server connections
+          // 1. Drain and close WebSocket gateway connections first
+          if (gateway) {
+            await gateway.shutdown(shutdownTimeoutMs);
+          }
+
+          // 2. Drain and close HTTP server connections
           await new Promise<void>((resolveShutdown, rejectShutdown) => {
             let forceCloseTimer: NodeJS.Timeout | null = null;
 
@@ -266,6 +306,7 @@ export async function startServer(
         ...(listener ? { listener } : {}),
         ...(membershipConsumer ? { membershipConsumer } : {}),
         ...(deliveryEngine ? { deliveryEngine } : {}),
+        ...(gateway ? { gateway } : {}),
       });
     };
 
@@ -273,6 +314,9 @@ export async function startServer(
     nodeServer.once("listening", onListening);
   });
 } catch (err) {
+  if (gateway) {
+    await gateway.shutdown(shutdownTimeoutMs).catch(() => {});
+  }
   if (deliveryEngine) {
     await deliveryEngine.stop().catch(() => {});
   }

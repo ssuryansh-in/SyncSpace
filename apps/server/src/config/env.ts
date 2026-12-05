@@ -64,6 +64,16 @@ const envSchema = z
     ALLOWED_ORIGINS: z
       .string({ invalid_type_error: "ALLOWED_ORIGINS must be a string" })
       .default("http://localhost:3000"),
+    WS_MAX_CONNECTIONS: z
+      .preprocess((val) => {
+        if (val === undefined || val === null || val === "") return 1000;
+        const num = Number(val);
+        return isNaN(num) ? val : num;
+      }, z.number({ invalid_type_error: "WS_MAX_CONNECTIONS must be a valid number" })
+        .int("WS_MAX_CONNECTIONS must be an integer")
+        .min(1, "WS_MAX_CONNECTIONS must be at least 1")
+        .max(100000, "WS_MAX_CONNECTIONS cannot exceed 100000"))
+      .default(1000),
     EMAIL_FROM: z
       .string({ invalid_type_error: "EMAIL_FROM must be a string" })
       .min(1, "EMAIL_FROM cannot be empty")
