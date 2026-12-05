@@ -58,11 +58,16 @@ flowchart TD
 - **Framework:** Long-running Node.js process using Fastify or Hono.
 - **Boundary Validation:** Enforces Zod schemas on every incoming request body, query parameter, and path variable.
 - **Authentication & CSRF:** Integrates Better Auth. Uses secure, `HttpOnly` session cookies in production. Validates the `Origin` header and enforces CSRF tokens on all cookie-authenticated mutations.
-- **WebSocket Gateway:**
-  - Validates `Origin` header during handshake against an explicit allowlist.
-  - Authenticates the user session prior to connection acceptance.
-  - Manages subscription sets per client and per project.
-  - Does **not** cache workspace membership; verifies membership against PostgreSQL directly before subscription or event dispatch.
+- **WebSocket Gateway (`/api/ws`):**
+  - **Endpoint & Transport:** Single authenticated WebSocket endpoint mounted at `/api/ws` on the Node.js HTTP server using `ws` (`noServer: true`).
+  - **Strict Origin Validation:** Validates the `Origin` header during HTTP upgrade against an explicit allowlist (`ALLOWED_ORIGINS`, defaulting to `http://localhost:3000`). Enforces exact RFC 6454 matching: rejects missing, `null`, credentials, subpaths, queries, fragments, or malformed origins before authentication.
+  - **Better Auth Session Authentication:** Authenticates connection requests using Better Auth (`auth.api.getSession`) via standard cookie headers. Rejects unauthenticated connections with HTTP 401 Unauthorized, and temporary auth infrastructure outages with HTTP 500/503.
+  - **Per-Connection Isolation & Ownership:** Sockets own dedicated instances of `ConnectionWriter` (bounded queue, backpressure), `ConnectionLifecycle` (handshake, graceful close, physical termination), `HeartbeatSupervisor` (transport ping/pong correlation), `SubscriptionCoordinator` (project multiplexing, FIFO ordering), and `SessionRevalidator` (periodic 60s session revalidation).
+  - **Cross-Workspace Security:** Verifies project membership authoritatively against PostgreSQL before admitting subscriptions. Client-supplied IDs are never trusted.
+  - **Session Revalidation & Revocation:** Periodically revalidates sessions (60s) via single-flight execution. Revoked or expired sessions terminate with `CloseCode.SESSION_REVOKED` (4401); transient infrastructure failures are tolerated up to 3 consecutive attempts before escalating to `CloseCode.AUTH_TIMEOUT` (4403).
+  - **Identity-Safe Connection Registry & Capacity Accounting:** Gateway maintains an active connection registry supporting reference-safe unregistration and snapshot iteration during graceful server shutdown. Enforces a configurable per-process connection limit (`WS_MAX_CONNECTIONS`, default `1000`), rejecting new upgrades with HTTP 503 Service Unavailable ("Connection capacity reached") when saturated. Capacity accounting atomically reserves slots for in-flight admissions to prevent concurrent upgrade surges from bypassing the limit, releasing reservations on every failure or disconnect path.
+  - **Inbound Backpressure Escalation:** Detects `BackpressureError` on inbound message handling and enqueuing, immediately escalating to `ConnectionLifecycle.terminateAbrupt()` without enqueuing further error frames into congested queues.
+  - **Bounded Graceful Shutdown & Race-Safe Admission Closure:** During server shutdown, admission closure is monotonic and race-safe: shutdown state is rechecked after all asynchronous authentication steps, immediately rejecting pending admissions with HTTP 503 and closing uninitialized sockets before registry registration. The gateway initiates graceful close (`CloseCode.GOING_AWAY`, 1001), awaits bounded connection draining up to the shutdown timeout (default 5,000ms), and terminates any lingering sockets before stopping `DeliveryEngine`, `PostgresListenerService`, and closing database connections.
 
 ### 2.3 Service Layer (Framework-Agnostic Domain Services)
 - Encapsulates business logic across distinct service modules:

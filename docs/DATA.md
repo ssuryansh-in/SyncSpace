@@ -96,7 +96,7 @@ Individual work items on a project board.
 - **Indexes:**
   - `CREATE INDEX idx_tasks_board ON tasks(project_id, column_id, rank_key, id);`
   - `CREATE INDEX idx_tasks_assignee ON tasks(project_id, assignee_id);`
-  - `CREATE INDEX idx_tasks_search ON tasks USING GIN(tsv);` *(generated full-text vector)*
+  - `CREATE INDEX idx_tasks_search ON tasks USING gin (to_tsvector('english', title || ' ' || description));` *(expression-based GIN index; no generated `tsv` column)*
 
 ### 1.7 `comments`
 Activity comments attached to active tasks.

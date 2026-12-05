@@ -118,8 +118,9 @@ The decisions in this section are mandatory engineering requirements established
 
 ### ADR-14: PostgreSQL Full-Text Search
 - **Specification Reference:** Sections 6.4, 9.10, 21.
-- **Confirmed Requirement:** Implement task search using PostgreSQL's built-in full-text search with generated `tsvector` columns and a GIN index on `title` and `description`.
-- **Design Rationale:** Avoids introducing an external search cluster (Elasticsearch/Typesense). Provides fast, indexed, tenant-isolated search within the primary database.
+- **Confirmed Requirement:** Implement task search using PostgreSQL's built-in full-text search and a GIN index on `title` and `description` (initially framed around generated `tsvector` columns per Section 9.10; implemented in the schema as an expression-based GIN index without a separate generated `tsv` column).
+- **Design Rationale:** Avoids introducing an external search cluster (Elasticsearch/Typesense). Provides fast, indexed, tenant-isolated search within the primary database without table storage overhead or trigger maintenance.
+- **Implementation Status (Milestone 9 Completed):** Implemented via `idx_tasks_search` (`to_tsvector('english', "title" || ' ' || "description")`) in `0000_futuristic_brood.sql` and `apps/server/src/db/schema/tasks.ts`, `SearchService` (`apps/server/src/services/search.ts`), and `GET /api/projects/:projectId/search` (`apps/server/src/routes/projects.ts`) using `websearch_to_tsquery('english', q)`, per-user in-memory rate limiting (30 requests / 60,000 ms), and `REPEATABLE READ, READ ONLY` snapshot consistency. Verified with 4 pure helper unit tests and 12 PostgreSQL integration tests (including `EXPLAIN (FORMAT JSON)` plan verification for `idx_tasks_search`).
 
 ---
 
@@ -250,11 +251,73 @@ The choices in this section represent areas where the specification leaves multi
 ---
 
 ### OPEN QUESTION 5: Race Condition Between Membership Revocation and In-Flight WebSocket Delivery
-- **Specification Status:** **PARTIALLY RESOLVED IN ENGINE (M8.3); PENDING TRANSPORT INTEGRATION (M8.4).**
+- **Specification Status:** **UNRESOLVED ATOMICITY BOUNDARY IN TRANSPORT & ENGINE (M8.3 / M8.4).**
   - Sections 6.6, 12, 13.1, and 21 require immediate revocation of workspace access and socket disconnection upon membership removal or role demotion.
 - **Open Security Dilemma:**
-  - When a user's workspace membership is revoked or demoted in PostgreSQL, a concurrent in-flight WebSocket delivery loop on another thread or process instance could potentially dispatch an event immediately before receiving or processing the `membership_changes` notification.
-  - A batched PostgreSQL membership query has been discussed as a potential performance optimization, but caching or batching must not weaken the strict authorization guarantee required by the specification.
-- **Engineering Status:**
-  - In Milestone M8.3, `DeliveryEngine` implemented the fail-closed pre-dispatch authorization gate against PostgreSQL `workspace_members` (`dispatchSingleEvent`) immediately prior to event fan-out, accompanied by instant eviction upon `revoked` notification from `MembershipConsumerService`. This was verified with real PostgreSQL integration tests under race conditions where membership was removed directly in the database prior to event dispatch. While this point-in-time check strongly mitigates the window for delivering events to revoked members, it cannot recall an already-authorized in-flight send or eliminate the theoretical query-to-TCP race.
-  - Final end-to-end resolution of this question will be complete in Milestone M8.4 when physical WebSocket connections, HTTP upgrade authentication, and protocol wire framing are integrated.
+  - When a user's workspace membership is revoked or demoted in PostgreSQL, a concurrent in-flight WebSocket delivery loop on another thread or process instance could evaluate membership immediately before deletion commits or immediately before receiving/processing the `membership_changes` notification.
+  - Because database queries and TCP/WebSocket sends cannot be made atomic without distributed locks or transactional bottlenecks around network I/O, a race window remains between authorization verification and network transmission.
+- **Engineering Status & Known Boundary:**
+  - In M8.3 and M8.4, physical WebSocket connections authenticate via Better Auth session cookies at HTTP upgrade (`/api/ws`), verify project/workspace membership at subscription handoff, perform fresh pre-dispatch PostgreSQL checks in `DeliveryEngine` (`dispatchSingleEvent`) immediately prior to fan-out, and hook `MembershipConsumerService` eviction notifications (`ServerUnsubscribedFrame`) and session revalidation (`CloseCode.SESSION_REVOKED`, 4401).
+  - Pre-dispatch authorization checks verify membership at database-query time and block dispatch when revocation has already occurred before the check.
+  - Authorization and network delivery are not atomic; an in-flight dispatch whose pre-dispatch check completed prior to revocation cannot be recalled once passed to network buffers.
+  - Stage 6D (`REVOC-02`) verified point-in-time pre-dispatch authorization and subsequent blocking after direct database deletion, but the asynchronous membership-notification race against an in-flight network send remains unverified.
+
+---
+
+## 11. WebSocket Gateway Admission, Shutdown Safety & Capacity Accounting (M8.4.2 Stage 5)
+
+### Context
+The WebSocket Gateway (`WebSocketGateway` at `/api/ws`) terminates HTTP upgrades, validates origins, validates Better Auth sessions, instantiates per-connection lifecycle and protocol components, and manages server shutdown. Three edge conditions were resolved during Stage 5 refinement:
+1. A race condition where server shutdown could initiate while asynchronous authentication was awaiting, permitting a late-arriving upgrade to be registered after shutdown snapshotted active connections.
+2. Inbound protocol error handling catching `BackpressureError` as a generic internal error and attempting to enqueue another error frame into an overloaded writer.
+3. Unbounded active WebSocket connection growth under traffic surges.
+
+### Architectural Decisions
+1. **Race-Safe Shutdown Admission:**
+   - Shutdown admission closure is strictly monotonic.
+   - The gateway rechecks shutdown state immediately after every asynchronous step in `handleUpgrade` (specifically after `auth.api.getSession()` resolves).
+   - Sockets are rechecked before calling `wss.handleUpgrade()` and again inside `initializeConnection()` immediately before registry insertion.
+   - In-flight upgrade sockets are tracked in `_pendingSockets` and immediately rejected with HTTP 503 Service Unavailable ("Server is shutting down") during `gateway.shutdown()`.
+   - No connection can ever be registered into `ConnectionRegistry` after shutdown admission closes.
+
+2. **Inbound Backpressure Escalation:**
+   - `handleClientMessage` explicitly detects `BackpressureError`.
+   - Upon detecting backpressure, the gateway immediately escalates to `ctx.lifecycle.terminateAbrupt(err)` without attempting to enqueue any further error frames into the congested writer.
+
+3. **Process-Level Connection Capacity Accounting:**
+   - Configurable connection upper bound `WS_MAX_CONNECTIONS` (default `1000`, validated as positive safe integer).
+   - Checked and reserved atomically in the gateway's synchronous admission path: `registry.size + _pendingReservations < maxConnections`.
+   - Accounts for in-flight admissions (`_pendingReservations`) so concurrent upgrade bursts cannot bypass the capacity ceiling.
+   - Excess upgrades are rejected fast with HTTP 503 Service Unavailable ("Connection capacity reached") without evicting or disrupting existing connections.
+   - Reservations are released on every path (origin failure, auth failure, upgrade error, socket abort, init completion, or shutdown) with idempotent release guards preventing negative accounting.
+
+---
+
+## 12. Realtime Transport Integration & Resilience Validation (M8.4.2 Stages 6A–6D)
+
+### Context
+Milestone M8.4.2 validated the end-to-end WebSocket realtime pipeline against a dedicated local PostgreSQL database (`syncspace_test`) across four progressive stages without modifying core architectural boundaries:
+- **Stage 6A:** Dedicated test database environment (`syncspace_test`), safety guard (`validateTestDatabaseUrl`), and isolated integration test harness (`apps/server/tests/integration/helpers/realtime-harness.ts`).
+- **Stage 6B:** Live pipeline and cross-tenant isolation (`apps/server/tests/integration/realtime-e2e.test.ts`: `E2E-01` through `E2E-04`).
+- **Stage 6C:** Protocol C catch-up and live handoff (`apps/server/tests/integration/realtime-catchup.test.ts`: `CATCHUP-01` through `CATCHUP-07`).
+- **Stage 6D:** Resilience, revocation, and reconnection (`apps/server/tests/integration/realtime-resilience.test.ts`: `RESIL-01` through `RESIL-07`, `REVOC-01` through `REVOC-04`, `RECON-01` through `RECON-02`).
+
+### Verified Test & Build Results
+- **Stage 6B Integration (`realtime-e2e.test.ts`):** 4/4 passed.
+- **Stage 6C Integration (`realtime-catchup.test.ts`):** 7/7 passed.
+- **Stage 6D Integration (`realtime-resilience.test.ts`):** 13/13 passed (`RESIL-01`–`07`: 7/7, `REVOC-01`–`04`: 4/4, `RECON-01`–`02`: 2/2).
+- **Server Unit Test Suite (`test:unit`):** 326/326 passed.
+- **Server TypeScript Build (`tsc -p tsconfig.json`):** Passed.
+- **Production Source Changes During Stage 6D:** None (test and harness refinements only).
+
+### Runtime Validation Scope & Explicit Qualifications
+1. **Live Pipeline, Polling Fallback & Fault Isolation (`E2E-01`–`04`, `RESIL-01`, `RESIL-03`–`07`):**
+   - Verified transactional mutation-to-WebSocket propagation, cross-workspace tenant concealment, polling fallback under suppressed listener notifications, slow-consumer `BackpressureError` termination isolating healthy peers, fail-closed cursor freezing on transient database errors, abrupt disconnect cleanup, aborted upgrade reservation release, and heartbeat ping/pong timeouts (`autoPong: false`).
+2. **Client Recovery and Catch-Up Validation (`CATCHUP-01`–`07`, `RECON-01`–`02`):**
+   - Verified Protocol C client recovery and catch-up flows across reconnects and snapshot-to-subscribe overlaps by combining `GET /api/projects/:projectId/changes` catch-up with live WebSocket frames (`RECON-01`, `RECON-02`), duplicate subscription idempotency (`CATCHUP-06`), and `410 CURSOR_RESET` handling (`CATCHUP-07`).
+   - These tests validate client-side recovery and catch-up behavior under the tested failure scenarios and do not claim universal delivery guarantees across arbitrary network partitions.
+3. **REVOC-02 Qualification (Pre-Dispatch Authorization vs. Async Notification Race):**
+   - REST member removal evicted active subscribers with `ServerUnsubscribedFrame` (`REVOC-01`), revoked resubscription was denied with `FORBIDDEN` (`REVOC-03`), and concurrent revocation preserved cross-workspace isolation (`REVOC-04`).
+   - **Qualification (`REVOC-02`):** The test verifies point-in-time pre-dispatch authorization and subsequent delivery blocking after membership deletion. Because deletion in Ordering B executed directly against PostgreSQL after the initial event completed `dispatchSingleEvent`, it did not verify the asynchronous membership-notification race (`MembershipConsumerService` / `membership_changes`) against an in-flight network send. Authorization and network delivery remain non-atomic (see Open Question 5).
+4. **RESIL-02 Qualification (Active-Drain Coalescing):**
+   - **Qualification (`RESIL-02`):** Active-drain coalescing was verified through `activeDrain`, `pendingDrain`, and contiguous event delivery (`[1, 2, 3]` without duplicates). The exact follow-up `executeDrain` invocation count was not directly instrumented or counted.
