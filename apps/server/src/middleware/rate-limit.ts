@@ -1,19 +1,21 @@
 import type { Context, Next } from "hono";
 
 export interface RateLimiterOptions {
-  windowMs?: number;
-  max?: number;
-  enabled?: boolean;
+  windowMs?: number | undefined;
+  max?: number | undefined;
+  enabled?: boolean | undefined;
+  message?: string | undefined;
 }
 
 /**
- * Lightweight in-memory sliding-window rate limiter for sensitive endpoints.
+ * Lightweight in-memory, per-process sliding-window rate limiter for sensitive endpoints.
  * Reference: docs/SPECIFICATION.md Section 6.2 & 12.9
  */
 export function createRateLimiter(options: RateLimiterOptions = {}) {
   const windowMs = options.windowMs ?? 60_000;
   const max = options.max ?? 10;
   const enabled = options.enabled ?? true;
+  const message = options.message ?? "Too many member addition attempts. Please try again later.";
   const hits = new Map<string, number[]>();
 
   return async function rateLimiter(c: Context, next: Next) {
@@ -45,7 +47,7 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
         {
           error: {
             code: "RATE_LIMITED",
-            message: "Too many member addition attempts. Please try again later.",
+            message,
           },
         },
         429

@@ -21,6 +21,11 @@ export interface AppOptions {
     windowMs?: number | undefined;
     max?: number | undefined;
   } | undefined;
+  searchRateLimit?: {
+    enabled?: boolean | undefined;
+    windowMs?: number | undefined;
+    max?: number | undefined;
+  } | undefined;
 }
 
 /**
@@ -92,6 +97,9 @@ export function createApp(options: AppOptions = {}): Hono {
     createProjectRoutes({
       db: targetDb,
       auth: authInstance,
+      searchRateLimit:
+        options.searchRateLimit ??
+        (options.rateLimit?.enabled === false ? { enabled: false } : undefined),
     })
   );
   app.route(

@@ -3,8 +3,15 @@ import { z } from "zod";
 import type { Database } from "../db/index.js";
 import type { Auth } from "../auth/index.js";
 import { createRequireAuth } from "../middleware/auth.js";
+import { createRateLimiter } from "../middleware/rate-limit.js";
 import { EventService } from "../services/event.js";
 import { ProjectService } from "../services/project.js";
+import {
+  SearchService,
+  SEARCH_DEFAULT_LIMIT,
+  SEARCH_MAX_LIMIT,
+  SEARCH_MAX_QUERY_LENGTH,
+} from "../services/search.js";
 import { TaskService } from "../services/task.js";
 
 const uuidParamSchema = z.string().uuid("Invalid ID format");
@@ -85,9 +92,44 @@ const eventsQuerySchema = z.object({
     .optional(),
 });
 
+const searchQuerySchema = z.object({
+  q: z
+    .string({ required_error: "q query parameter is required" })
+    .transform((val) => val.trim())
+    .refine((val) => val.length <= SEARCH_MAX_QUERY_LENGTH, {
+      message: `Search query cannot exceed ${SEARCH_MAX_QUERY_LENGTH} characters`,
+    }),
+  limit: z
+    .string()
+    .min(1, "limit parameter cannot be empty")
+    .regex(/^[1-9]\d*$/, "limit must be a positive integer")
+    .default(String(SEARCH_DEFAULT_LIMIT))
+    .transform(Number)
+    .refine(Number.isSafeInteger, {
+      message: "limit must be a safe integer",
+    })
+    .refine((val) => val >= 1 && val <= SEARCH_MAX_LIMIT, {
+      message: `limit must be between 1 and ${SEARCH_MAX_LIMIT}`,
+    }),
+  offset: z
+    .string()
+    .min(1, "offset parameter cannot be empty")
+    .regex(/^\d+$/, "offset must be a non-negative integer")
+    .default("0")
+    .transform(Number)
+    .refine(Number.isSafeInteger, {
+      message: "offset must be a safe integer",
+    }),
+});
+
 export interface ProjectRouteOptions {
   db: Database;
   auth: Auth;
+  searchRateLimit?: {
+    enabled?: boolean | undefined;
+    windowMs?: number | undefined;
+    max?: number | undefined;
+  } | undefined;
 }
 
 /**
@@ -100,6 +142,14 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
 
   // Protect all project routes with session authentication
   router.use("*", createRequireAuth(options.auth));
+
+  // Dedicated per-process sliding-window rate limiter for full-text search
+  const searchRateLimiter = createRateLimiter({
+    enabled: options.searchRateLimit?.enabled ?? true,
+    windowMs: options.searchRateLimit?.windowMs ?? 60_000,
+    max: options.searchRateLimit?.max ?? 30,
+    message: "Too many search requests. Please try again later.",
+  });
 
   // 1. GET /api/projects/:projectId - Project metadata
   router.get("/:projectId", async (c) => {
@@ -256,6 +306,50 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
       callerId: user.id,
       before: parsedQuery.data.before,
       limit: parsedQuery.data.limit,
+    });
+
+    return c.json(result, 200);
+  });
+
+  // 3.75. GET /api/projects/:projectId/search - Project-scoped full-text task search
+  router.get("/:projectId/search", searchRateLimiter, async (c) => {
+    const user = c.get("user");
+    const projectId = c.req.param("projectId");
+
+    if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
+      return c.json(
+        {
+          error: {
+            code: "VALIDATION_ERROR",
+            message: "Invalid project ID",
+          },
+        },
+        400
+      );
+    }
+
+    const parsedQuery = searchQuerySchema.safeParse(c.req.query());
+    if (!parsedQuery.success) {
+      return c.json(
+        {
+          error: {
+            code: "VALIDATION_ERROR",
+            message:
+              "Invalid query parameters: " +
+              parsedQuery.error.issues.map((i) => i.message).join(", "),
+            details: parsedQuery.error.flatten(),
+          },
+        },
+        400
+      );
+    }
+
+    const result = await SearchService.searchProjectTasks(db, {
+      projectId,
+      callerId: user.id,
+      query: parsedQuery.data.q,
+      limit: parsedQuery.data.limit,
+      offset: parsedQuery.data.offset,
     });
 
     return c.json(result, 200);
