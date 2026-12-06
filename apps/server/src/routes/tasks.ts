@@ -6,6 +6,7 @@ import { createRequireAuth } from "../middleware/auth.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import { TaskService } from "../services/task.js";
 import { CommentService } from "../services/comment.js";
+import { calendarDateSchema } from "../utils/date.js";
 import { sendErrorResponse } from "../utils/error-response.js";
 
 const uuidParamSchema = z.string().uuid("Invalid ID format");
@@ -27,11 +28,7 @@ const updateTaskSchema = z.object({
     .optional(),
   description: z.string().max(10000, "Description cannot exceed 10000 characters").optional(),
   assigneeId: z.string().uuid("Invalid assignee ID").nullable().optional(),
-  dueDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Due date must be in YYYY-MM-DD format")
-    .nullable()
-    .optional(),
+  dueDate: calendarDateSchema("Due date").nullable().optional(),
   expectedVersion: z
     .number({ required_error: "expectedVersion is required" })
     .int("expectedVersion must be an integer")

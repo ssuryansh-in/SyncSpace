@@ -1,9 +1,10 @@
-import { and, asc, count, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lte, ne } from "drizzle-orm";
 import type { Database } from "../db/index.js";
 import { projectColumns, projects, tasks, workspaceMembers, type Task } from "../db/schema/index.js";
 import { AppError } from "../errors/index.js";
 import { computeRequestHash, IdempotencyService } from "./idempotency.js";
 import { EventService } from "./event.js";
+import { isValidCalendarDate } from "../utils/date.js";
 import {
   generateRankKey,
   generateNRankKeys,
@@ -27,6 +28,9 @@ export interface ListTasksParams {
   callerId: string;
   columnId?: string | undefined;
   assigneeId?: string | undefined;
+  dueBefore?: string | undefined;
+  dueAfter?: string | undefined;
+  hasDueDate?: boolean | undefined;
 }
 
 export interface GetTaskParams {
@@ -560,7 +564,7 @@ export class TaskService {
   /**
    * Lists active tasks in a project for an active workspace member.
    * Excludes archived tasks by default (archived_at IS NULL).
-   * Supports optional columnId and assigneeId filtering.
+   * Supports optional columnId, assigneeId, and due-date filtering.
    * Conceals non-existent projects or non-member access with 404 NOT_FOUND.
    */
   static async listTasks(
@@ -570,8 +574,37 @@ export class TaskService {
       callerId,
       columnId,
       assigneeId,
+      dueBefore,
+      dueAfter,
+      hasDueDate,
     }: ListTasksParams
   ): Promise<Task[]> {
+    // 0. Defensive validation before querying PostgreSQL
+    if (dueBefore !== undefined && !isValidCalendarDate(dueBefore)) {
+      throw AppError.badRequest("dueBefore must be a valid calendar date");
+    }
+
+    if (dueAfter !== undefined && !isValidCalendarDate(dueAfter)) {
+      throw AppError.badRequest("dueAfter must be a valid calendar date");
+    }
+
+    if (
+      dueAfter !== undefined &&
+      dueBefore !== undefined &&
+      dueAfter > dueBefore
+    ) {
+      throw AppError.badRequest("dueAfter cannot be later than dueBefore");
+    }
+
+    if (
+      hasDueDate === false &&
+      (dueBefore !== undefined || dueAfter !== undefined)
+    ) {
+      throw AppError.badRequest(
+        "Cannot combine hasDueDate=false with dueBefore or dueAfter"
+      );
+    }
+
     // 1. Verify project exists
     const [project] = await db
       .select()
@@ -621,6 +654,20 @@ export class TaskService {
 
     if (assigneeId) {
       conditions.push(eq(tasks.assigneeId, assigneeId));
+    }
+
+    if (dueBefore !== undefined) {
+      conditions.push(lte(tasks.dueDate, dueBefore));
+    }
+
+    if (dueAfter !== undefined) {
+      conditions.push(gte(tasks.dueDate, dueAfter));
+    }
+
+    if (hasDueDate === true) {
+      conditions.push(isNotNull(tasks.dueDate));
+    } else if (hasDueDate === false) {
+      conditions.push(isNull(tasks.dueDate));
     }
 
     const rows = await db

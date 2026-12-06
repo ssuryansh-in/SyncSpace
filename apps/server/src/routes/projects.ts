@@ -13,6 +13,7 @@ import {
   SEARCH_MAX_QUERY_LENGTH,
 } from "../services/search.js";
 import { TaskService } from "../services/task.js";
+import { calendarDateSchema } from "../utils/date.js";
 import { sendErrorResponse } from "../utils/error-response.js";
 
 const uuidParamSchema = z.string().uuid("Invalid ID format");
@@ -34,17 +35,40 @@ const createTaskSchema = z.object({
   columnId: z.string({ required_error: "Column ID is required" }).uuid("Invalid column ID"),
   description: z.string().max(10000, "Description cannot exceed 10000 characters").optional().default(""),
   assigneeId: z.string().uuid("Invalid assignee ID").nullable().optional(),
-  dueDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Due date must be in YYYY-MM-DD format")
-    .nullable()
-    .optional(),
+  dueDate: calendarDateSchema("Due date").nullable().optional(),
 });
 
-const listTasksQuerySchema = z.object({
-  columnId: z.string().uuid("Invalid column ID filter").optional(),
-  assigneeId: z.string().uuid("Invalid assignee ID filter").optional(),
-});
+const listTasksQuerySchema = z
+  .object({
+    columnId: z.string().uuid("Invalid column ID filter").optional(),
+    assigneeId: z.string().uuid("Invalid assignee ID filter").optional(),
+    dueBefore: calendarDateSchema("dueBefore").optional(),
+    dueAfter: calendarDateSchema("dueAfter").optional(),
+    hasDueDate: z
+      .enum(["true", "false"])
+      .transform((val) => val === "true")
+      .optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.dueAfter && data.dueBefore && data.dueAfter > data.dueBefore) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["dueAfter"],
+        message: "dueAfter cannot be later than dueBefore",
+      });
+    }
+
+    if (
+      data.hasDueDate === false &&
+      (data.dueBefore !== undefined || data.dueAfter !== undefined)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["hasDueDate"],
+        message: "Cannot combine hasDueDate=false with dueBefore or dueAfter",
+      });
+    }
+  });
 
 const changesQuerySchema = z.object({
   after: z
@@ -470,6 +494,9 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
       callerId: user.id,
       columnId: parsedQuery.data.columnId,
       assigneeId: parsedQuery.data.assigneeId,
+      dueBefore: parsedQuery.data.dueBefore,
+      dueAfter: parsedQuery.data.dueAfter,
+      hasDueDate: parsedQuery.data.hasDueDate,
     });
 
     return c.json({ tasks });
