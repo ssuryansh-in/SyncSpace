@@ -143,6 +143,7 @@ describe("Environment Configuration (loadEnv)", () => {
         NODE_ENV: "production",
         DATABASE_URL: "postgres://user:password@localhost:5432/syncspace",
         BETTER_AUTH_URL: "https://auth.example.com",
+        ALLOWED_ORIGINS: "https://app.syncspace.dev",
       })
     ).toThrowError(/BETTER_AUTH_SECRET is required in production/);
   });
@@ -153,6 +154,7 @@ describe("Environment Configuration (loadEnv)", () => {
         NODE_ENV: "production",
         DATABASE_URL: "postgres://user:password@localhost:5432/syncspace",
         BETTER_AUTH_SECRET: "a_very_secure_secret_with_more_than_32_characters_here",
+        ALLOWED_ORIGINS: "https://app.syncspace.dev",
       })
     ).toThrowError(/BETTER_AUTH_URL is required in production/);
   });
@@ -164,6 +166,7 @@ describe("Environment Configuration (loadEnv)", () => {
         DATABASE_URL: "postgres://user:password@localhost:5432/syncspace",
         BETTER_AUTH_SECRET: "a_very_secure_secret_with_more_than_32_characters_here",
         BETTER_AUTH_URL: "https://auth.syncspace.dev",
+        ALLOWED_ORIGINS: "https://app.syncspace.dev",
       })
     ).toThrowError(/RESEND_API_KEY is required in production/);
   });
@@ -174,6 +177,7 @@ describe("Environment Configuration (loadEnv)", () => {
       DATABASE_URL: "postgres://user:password@localhost:5432/syncspace",
       BETTER_AUTH_SECRET: "a_very_secure_secret_with_more_than_32_characters_here",
       BETTER_AUTH_URL: "https://auth.syncspace.dev",
+      ALLOWED_ORIGINS: "https://app.syncspace.dev",
       RESEND_API_KEY: "re_valid_api_key_here",
     });
 
@@ -187,9 +191,79 @@ describe("Environment Configuration (loadEnv)", () => {
         DATABASE_URL: "postgres://user:password@localhost:5432/syncspace",
         BETTER_AUTH_SECRET: "a_very_secure_secret_with_more_than_32_characters_here",
         BETTER_AUTH_URL: "http://auth.syncspace.dev",
+        ALLOWED_ORIGINS: "https://app.syncspace.dev",
         RESEND_API_KEY: "re_valid_api_key_here",
       })
     ).toThrowError(/BETTER_AUTH_URL must use https:\/\/ protocol in production/);
+  });
+
+  it("rejects empty or whitespace-only ALLOWED_ORIGINS values", () => {
+    expect(() =>
+      loadEnv({
+        ALLOWED_ORIGINS: "",
+      })
+    ).toThrowError(/ALLOWED_ORIGINS cannot be empty or whitespace-only/);
+
+    expect(() =>
+      loadEnv({
+        ALLOWED_ORIGINS: "   ",
+      })
+    ).toThrowError(/ALLOWED_ORIGINS cannot be empty or whitespace-only/);
+
+    expect(() =>
+      loadEnv({
+        ALLOWED_ORIGINS: "http://localhost:3000, ",
+      })
+    ).toThrowError(/ALLOWED_ORIGINS cannot contain empty origin entries/);
+  });
+
+  it("rejects malformed, wildcard, null, credentialed, path, and query ALLOWED_ORIGINS entries", () => {
+    const invalidOrigins = [
+      "*",
+      "https://*.example.com",
+      "null",
+      "http://localhost:3000/app",
+      "http://localhost:3000?foo=bar",
+      "http://localhost:3000#hash",
+      "http://user:pass@localhost:3000",
+      "ws://localhost:3000",
+      "not-a-valid-url",
+    ];
+
+    for (const badOrigin of invalidOrigins) {
+      try {
+        loadEnv({ ALLOWED_ORIGINS: badOrigin });
+        expect.unreachable(`Expected ALLOWED_ORIGINS="${badOrigin}" to throw`);
+      } catch (err: unknown) {
+        expect(err).toBeInstanceOf(Error);
+        const message = (err as Error).message;
+        expect(message).toContain("ALLOWED_ORIGINS");
+        expect(message).not.toContain(badOrigin);
+      }
+    }
+  });
+
+  it("rejects non-HTTPS ALLOWED_ORIGINS entries (including default) when NODE_ENV is production", () => {
+    expect(() =>
+      loadEnv({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgres://user:password@localhost:5432/syncspace",
+        BETTER_AUTH_SECRET: "a_very_secure_secret_with_more_than_32_characters_here",
+        BETTER_AUTH_URL: "https://auth.syncspace.dev",
+        RESEND_API_KEY: "re_valid_api_key_here",
+      })
+    ).toThrowError(/ALLOWED_ORIGINS.*https:\/\/ protocol in production/);
+
+    expect(() =>
+      loadEnv({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgres://user:password@localhost:5432/syncspace",
+        BETTER_AUTH_SECRET: "a_very_secure_secret_with_more_than_32_characters_here",
+        BETTER_AUTH_URL: "https://auth.syncspace.dev",
+        ALLOWED_ORIGINS: "https://app.syncspace.dev, http://localhost:3000",
+        RESEND_API_KEY: "re_valid_api_key_here",
+      })
+    ).toThrowError(/ALLOWED_ORIGINS.*https:\/\/ protocol in production/);
   });
 
   it("allows HTTP BETTER_AUTH_URL in development and test environments", () => {

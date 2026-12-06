@@ -6,6 +6,7 @@ import type { Database } from "../db/index.js";
 import * as schema from "../db/schema/index.js";
 import { loadEnv, type EnvConfig } from "../config/env.js";
 import { defaultEmailService, type EmailService } from "../services/email.js";
+import { parseAllowedOrigins } from "../utils/origin.js";
 
 export interface CreateAuthOptions {
   db?: Database | undefined;
@@ -34,11 +35,7 @@ export function createAuth(options: CreateAuthOptions = {}) {
   const targetDb = options.db ?? defaultDb;
   const emailService = options.emailService ?? defaultEmailService;
 
-  const trustedOrigins = env.ALLOWED_ORIGINS
-    ? env.ALLOWED_ORIGINS.split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : [];
+  const trustedOrigins = Array.from(parseAllowedOrigins(env.ALLOWED_ORIGINS));
 
   const baseURL = env.BETTER_AUTH_URL || `http://${env.HOST}:${env.PORT}`;
   const secret =
@@ -103,6 +100,12 @@ export function createAuth(options: CreateAuthOptions = {}) {
       },
       cookiePrefix: "syncspace",
       disableOriginCheck: false,
+      useSecureCookies: env.NODE_ENV === "production",
+      defaultCookieAttributes: {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: env.NODE_ENV === "production",
+      },
     },
     baseURL,
     secret,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeSingleOrigin } from "../utils/origin.js";
 
 const envSchema = z
   .object({
@@ -84,6 +85,52 @@ const envSchema = z
       .optional(),
   })
   .superRefine((data, ctx) => {
+    const trimmedAllowedOrigins = data.ALLOWED_ORIGINS.trim();
+    if (trimmedAllowedOrigins.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ALLOWED_ORIGINS"],
+        message: "ALLOWED_ORIGINS cannot be empty or whitespace-only",
+      });
+    } else {
+      const rawEntries = data.ALLOWED_ORIGINS.split(",").map((s) => s.trim());
+      if (rawEntries.some((entry) => entry.length === 0)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["ALLOWED_ORIGINS"],
+          message: "ALLOWED_ORIGINS cannot contain empty origin entries",
+        });
+      } else {
+        for (const entry of rawEntries) {
+          let normalized: string;
+          try {
+            normalized = normalizeSingleOrigin(entry);
+          } catch {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["ALLOWED_ORIGINS"],
+              message:
+                "ALLOWED_ORIGINS must contain valid HTTP(S) origins without wildcards, paths, queries, fragments, or credentials",
+            });
+            break;
+          }
+
+          if (
+            data.NODE_ENV === "production" &&
+            !normalized.startsWith("https://")
+          ) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["ALLOWED_ORIGINS"],
+              message:
+                "All ALLOWED_ORIGINS entries must use https:// protocol in production",
+            });
+            break;
+          }
+        }
+      }
+    }
+
     if (data.NODE_ENV === "production") {
       if (!data.DATABASE_URL) {
         ctx.addIssue({

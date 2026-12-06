@@ -41,8 +41,10 @@ describe("Application Factory & Health Endpoint (In-Memory HTTP)", () => {
       error: {
         code: "NOT_FOUND",
         message: "Route not found",
+        requestId: expect.any(String),
       },
     });
+    expect(res.headers.get("X-Request-Id")).toBe(body.error.requestId);
   });
 
   it("returns sanitized JSON 500 for unexpected errors without leaking stack traces", async () => {
@@ -69,8 +71,10 @@ describe("Application Factory & Health Endpoint (In-Memory HTTP)", () => {
       error: {
         code: "INTERNAL_ERROR",
         message: "Internal server error",
+        requestId: expect.any(String),
       },
     });
+    expect(res.headers.get("X-Request-Id")).toBe(body.error.requestId);
 
     // Ensure error details and stack traces are not leaked to the client
     const rawText = JSON.stringify(body);

@@ -663,6 +663,8 @@ export async function seedWorkspaceAndProject(
     headers: {
       "Content-Type": "application/json",
       Cookie: cookie,
+      Origin: "http://localhost:3000",
+      "X-SyncSpace-CSRF": "1",
     },
     body: JSON.stringify({ name: wsName }),
   });
@@ -678,6 +680,8 @@ export async function seedWorkspaceAndProject(
     headers: {
       "Content-Type": "application/json",
       Cookie: cookie,
+      Origin: "http://localhost:3000",
+      "X-SyncSpace-CSRF": "1",
     },
     body: JSON.stringify({ name: projName }),
   });
@@ -712,6 +716,8 @@ export async function createTaskHttp(
     headers: {
       "Content-Type": "application/json",
       Cookie: cookie,
+      Origin: "http://localhost:3000",
+      "X-SyncSpace-CSRF": "1",
       "Idempotency-Key": idempotencyKey,
     },
     body: JSON.stringify(payload),
@@ -740,6 +746,8 @@ export async function updateTaskHttp(
     headers: {
       "Content-Type": "application/json",
       Cookie: cookie,
+      Origin: "http://localhost:3000",
+      "X-SyncSpace-CSRF": "1",
     },
     body: JSON.stringify(payload),
   });
@@ -766,6 +774,8 @@ export async function moveTaskHttp(
     headers: {
       "Content-Type": "application/json",
       Cookie: cookie,
+      Origin: "http://localhost:3000",
+      "X-SyncSpace-CSRF": "1",
     },
     body: JSON.stringify(payload),
   });
@@ -786,6 +796,8 @@ export async function archiveTaskHttp(
     headers: {
       "Content-Type": "application/json",
       Cookie: cookie,
+      Origin: "http://localhost:3000",
+      "X-SyncSpace-CSRF": "1",
     },
     body: JSON.stringify({}),
   });
@@ -808,6 +820,8 @@ export async function createCommentHttp(
     headers: {
       "Content-Type": "application/json",
       Cookie: cookie,
+      Origin: "http://localhost:3000",
+      "X-SyncSpace-CSRF": "1",
       "Idempotency-Key": idempotencyKey,
     },
     body: JSON.stringify({ body }),
@@ -873,6 +887,8 @@ export async function removeWorkspaceMemberHttp(
     method: "DELETE",
     headers: {
       Cookie: cookie,
+      Origin: "http://localhost:3000",
+      "X-SyncSpace-CSRF": "1",
     },
   });
   const data = await res.json().catch(() => ({}));
@@ -894,6 +910,8 @@ export async function addWorkspaceMemberHttp(
     headers: {
       "Content-Type": "application/json",
       Cookie: cookie,
+      Origin: "http://localhost:3000",
+      "X-SyncSpace-CSRF": "1",
     },
     body: JSON.stringify({ email, role }),
   });

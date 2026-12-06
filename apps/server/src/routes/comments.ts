@@ -4,6 +4,7 @@ import type { Database } from "../db/index.js";
 import type { Auth } from "../auth/index.js";
 import { createRequireAuth } from "../middleware/auth.js";
 import { CommentService } from "../services/comment.js";
+import { sendErrorResponse } from "../utils/error-response.js";
 
 const uuidParamSchema = z.string().uuid("Invalid ID format");
 
@@ -29,15 +30,11 @@ export function createCommentRoutes(options: CommentRouteOptions): Hono {
     const commentId = c.req.param("commentId");
 
     if (!commentId || !uuidParamSchema.safeParse(commentId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid comment ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid comment ID",
+      });
     }
 
     const result = await CommentService.deleteComment(db, {

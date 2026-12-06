@@ -88,6 +88,7 @@ describe("Email Service", () => {
       DATABASE_URL: "postgres://user:pass@localhost:5432/syncspace",
       BETTER_AUTH_SECRET: "12345678901234567890123456789012",
       BETTER_AUTH_URL: "https://auth.example.com",
+      ALLOWED_ORIGINS: "https://app.example.com",
       RESEND_API_KEY: "re_fake_secret_key_12345",
     });
 
@@ -133,6 +134,7 @@ describe("Email Service", () => {
       DATABASE_URL: "postgres://user:pass@localhost:5432/syncspace",
       BETTER_AUTH_SECRET: "12345678901234567890123456789012",
       BETTER_AUTH_URL: "https://auth.example.com",
+      ALLOWED_ORIGINS: "https://app.example.com",
       RESEND_API_KEY: "re_prod_key_98765",
     });
 
@@ -185,6 +187,7 @@ describe("Email Service", () => {
       DATABASE_URL: "postgres://user:pass@localhost:5432/syncspace",
       BETTER_AUTH_SECRET: "12345678901234567890123456789012",
       BETTER_AUTH_URL: "https://auth.example.com",
+      ALLOWED_ORIGINS: "https://app.example.com",
       RESEND_API_KEY: "re_prod_key_98765",
     });
 
@@ -251,6 +254,7 @@ describe("Email Service", () => {
       DATABASE_URL: "postgres://user:pass@localhost:5432/syncspace",
       BETTER_AUTH_SECRET: "12345678901234567890123456789012",
       BETTER_AUTH_URL: "https://auth.example.com",
+      ALLOWED_ORIGINS: "https://app.example.com",
       RESEND_API_KEY: "re_fake_secret_key_12345",
     });
 

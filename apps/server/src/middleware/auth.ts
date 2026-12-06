@@ -1,5 +1,6 @@
 import type { Context, Next } from "hono";
 import type { Auth } from "../auth/index.js";
+import { sendErrorResponse } from "../utils/error-response.js";
 
 export interface AuthUser {
   id: string;
@@ -37,15 +38,11 @@ export function createRequireAuth(auth: Auth) {
     });
 
     if (!sessionData?.user) {
-      return c.json(
-        {
-          error: {
-            code: "UNAUTHENTICATED",
-            message: "Authentication required",
-          },
-        },
-        401
-      );
+      return sendErrorResponse(c, {
+        status: 401,
+        code: "UNAUTHENTICATED",
+        message: "Authentication required",
+      });
     }
 
     c.set("user", sessionData.user as unknown as AuthUser);

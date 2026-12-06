@@ -48,6 +48,7 @@ describe("Task Comments Management & Idempotency (Integration - Milestone 6.3)",
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       rateLimit: { enabled: false },
     });
   });

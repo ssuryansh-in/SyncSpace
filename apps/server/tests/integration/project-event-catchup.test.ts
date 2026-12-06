@@ -53,6 +53,7 @@ describe("Project Event Catch-Up API (Integration - Milestone 7.4-1)", () => {
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       rateLimit: { enabled: false },
     });
   });

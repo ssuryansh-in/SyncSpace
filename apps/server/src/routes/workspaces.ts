@@ -7,6 +7,7 @@ import { createRateLimiter } from "../middleware/rate-limit.js";
 import { WorkspaceService } from "../services/workspace.js";
 import { MembershipService } from "../services/membership.js";
 import { ProjectService } from "../services/project.js";
+import { sendErrorResponse } from "../utils/error-response.js";
 
 const createWorkspaceSchema = z.object({
   name: z
@@ -89,16 +90,12 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
     const parsed = createWorkspaceSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid workspace payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid workspace payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const result = await WorkspaceService.createWorkspace(db, {
@@ -125,15 +122,11 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
     const workspaceId = c.req.param("workspaceId");
 
     if (!workspaceId || !uuidParamSchema.safeParse(workspaceId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid workspace ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid workspace ID",
+      });
     }
 
     const details = await WorkspaceService.getWorkspace(db, {
@@ -142,15 +135,11 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
     });
 
     if (!details) {
-      return c.json(
-        {
-          error: {
-            code: "NOT_FOUND",
-            message: "Workspace not found",
-          },
-        },
-        404
-      );
+      return sendErrorResponse(c, {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Workspace not found",
+      });
     }
 
     return c.json(details);
@@ -162,31 +151,23 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
     const workspaceId = c.req.param("workspaceId");
 
     if (!workspaceId || !uuidParamSchema.safeParse(workspaceId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid workspace ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid workspace ID",
+      });
     }
 
     const body = await c.req.json().catch(() => ({}));
     const parsed = updateWorkspaceSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid workspace payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid workspace payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const workspace = await WorkspaceService.updateWorkspace(db, {
@@ -204,31 +185,23 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
     const workspaceId = c.req.param("workspaceId");
 
     if (!workspaceId || !uuidParamSchema.safeParse(workspaceId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid workspace ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid workspace ID",
+      });
     }
 
     const body = await c.req.json().catch(() => ({}));
     const parsed = transferOwnershipSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid transfer ownership payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid transfer ownership payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const result = await WorkspaceService.transferOwnership(db, {
@@ -246,31 +219,23 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
     const workspaceId = c.req.param("workspaceId");
 
     if (!workspaceId || !uuidParamSchema.safeParse(workspaceId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid workspace ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid workspace ID",
+      });
     }
 
     const body = await c.req.json().catch(() => ({}));
     const parsed = addMemberSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid member addition payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid member addition payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const result = await MembershipService.addMember(db, {
@@ -295,31 +260,23 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
       !uuidParamSchema.safeParse(workspaceId).success ||
       !uuidParamSchema.safeParse(targetUserId).success
     ) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid workspace or user ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid workspace or user ID",
+      });
     }
 
     const body = await c.req.json().catch(() => ({}));
     const parsed = updateRoleSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid role update payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid role update payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const member = await MembershipService.updateMemberRole(db, {
@@ -344,15 +301,11 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
       !uuidParamSchema.safeParse(workspaceId).success ||
       !uuidParamSchema.safeParse(targetUserId).success
     ) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid workspace or user ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid workspace or user ID",
+      });
     }
 
     const result = await MembershipService.removeMember(db, {
@@ -370,31 +323,23 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
     const workspaceId = c.req.param("workspaceId");
 
     if (!workspaceId || !uuidParamSchema.safeParse(workspaceId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid workspace ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid workspace ID",
+      });
     }
 
     const body = await c.req.json().catch(() => ({}));
     const parsed = createProjectSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const result = await ProjectService.createProject(db, {
@@ -412,15 +357,11 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
     const workspaceId = c.req.param("workspaceId");
 
     if (!workspaceId || !uuidParamSchema.safeParse(workspaceId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid workspace ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid workspace ID",
+      });
     }
 
     const projectsList = await ProjectService.listProjects(db, {

@@ -57,6 +57,7 @@ describe("Project Lifecycle Events (Integration - Milestone 7.3)", () => {
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       rateLimit: { enabled: false },
     });
   });

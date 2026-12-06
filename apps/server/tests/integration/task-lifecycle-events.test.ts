@@ -54,6 +54,7 @@ describe("Task Lifecycle & Column Rebalancing Events (Integration - Milestone 7.
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       rateLimit: { enabled: false },
     });
   });

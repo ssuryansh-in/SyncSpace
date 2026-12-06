@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { checkDbHealth } from "../db/index.js";
+import { sendErrorResponse } from "../utils/error-response.js";
 
 export interface ReadyRouteOptions {
   checkDb?: (() => Promise<{ ok: boolean; error?: string }>) | undefined;
@@ -17,28 +18,20 @@ export function createReadyRoute(options: ReadyRouteOptions = {}): Hono {
 
   router.get("/", async (c) => {
     if (isShuttingDown()) {
-      return c.json(
-        {
-          error: {
-            code: "SERVICE_UNAVAILABLE",
-            message: "Server is shutting down",
-          },
-        },
-        503
-      );
+      return sendErrorResponse(c, {
+        status: 503,
+        code: "SERVICE_UNAVAILABLE",
+        message: "Server is shutting down",
+      });
     }
 
     const result = await dbHealthChecker();
     if (!result.ok) {
-      return c.json(
-        {
-          error: {
-            code: "SERVICE_UNAVAILABLE",
-            message: "Database unreachable",
-          },
-        },
-        503
-      );
+      return sendErrorResponse(c, {
+        status: 503,
+        code: "SERVICE_UNAVAILABLE",
+        message: "Database unreachable",
+      });
     }
 
     return c.json(

@@ -1,4 +1,5 @@
 import type { Context, Next } from "hono";
+import { sendErrorResponse } from "../utils/error-response.js";
 
 export interface RateLimiterOptions {
   windowMs?: number | undefined;
@@ -43,15 +44,11 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
     const recent = timestamps.filter((t) => now - t < windowMs);
 
     if (recent.length >= max) {
-      return c.json(
-        {
-          error: {
-            code: "RATE_LIMITED",
-            message,
-          },
-        },
-        429
-      );
+      return sendErrorResponse(c, {
+        status: 429,
+        code: "RATE_LIMITED",
+        message,
+      });
     }
 
     recent.push(now);

@@ -56,5 +56,55 @@ describe("Better Auth Runtime Configuration", () => {
     const isWrong = await verifyFn!({ hash, password: "IncorrectPassword" });
     expect(isWrong).toBe(false);
   });
+
+  it("derives normalized trustedOrigins and configures explicit HttpOnly, SameSite=Lax, and environment-scoped Secure cookie attributes", () => {
+    const prodEnv = loadEnv({
+      NODE_ENV: "production",
+      DATABASE_URL: "postgres://user:password@localhost:5432/syncspace",
+      BETTER_AUTH_SECRET: "a_very_secure_secret_with_more_than_32_characters_here",
+      BETTER_AUTH_URL: "https://auth.syncspace.dev",
+      ALLOWED_ORIGINS: " https://APP.syncspace.dev , https://admin.syncspace.dev ",
+      RESEND_API_KEY: "re_valid_api_key_here",
+    });
+
+    const prodAuth = createAuth({
+      db: {} as any,
+      env: prodEnv,
+    });
+
+    expect(prodAuth.options.trustedOrigins).toEqual([
+      "https://app.syncspace.dev",
+      "https://admin.syncspace.dev",
+    ]);
+    expect(prodAuth.options.advanced?.cookiePrefix).toBe("syncspace");
+    expect(prodAuth.options.advanced?.disableOriginCheck).toBe(false);
+    expect(prodAuth.options.advanced?.useSecureCookies).toBe(true);
+    expect(prodAuth.options.advanced?.defaultCookieAttributes).toEqual({
+      httpOnly: true,
+      sameSite: "lax",
+      secure: true,
+    });
+
+    for (const nodeEnv of ["development", "test"] as const) {
+      const nonProdEnv = loadEnv({
+        NODE_ENV: nodeEnv,
+        BETTER_AUTH_SECRET: "12345678901234567890123456789012",
+        BETTER_AUTH_URL: "http://localhost:4000",
+        ALLOWED_ORIGINS: "http://localhost:3000",
+      });
+
+      const nonProdAuth = createAuth({
+        db: {} as any,
+        env: nonProdEnv,
+      });
+
+      expect(nonProdAuth.options.advanced?.useSecureCookies).toBe(false);
+      expect(nonProdAuth.options.advanced?.defaultCookieAttributes).toEqual({
+        httpOnly: true,
+        sameSite: "lax",
+        secure: false,
+      });
+    }
+  });
 });
 

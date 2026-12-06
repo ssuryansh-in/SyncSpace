@@ -34,7 +34,9 @@ describe("GET /ready endpoint (Integration)", () => {
       error: {
         code: "SERVICE_UNAVAILABLE",
         message: "Server is shutting down",
+        requestId: expect.any(String),
       },
     });
+    expect(res.headers.get("X-Request-Id")).toBe(data.error.requestId);
   });
 });

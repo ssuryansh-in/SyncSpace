@@ -5,6 +5,7 @@ import type { Auth } from "../auth/index.js";
 import { createRequireAuth } from "../middleware/auth.js";
 import { TaskService } from "../services/task.js";
 import { CommentService } from "../services/comment.js";
+import { sendErrorResponse } from "../utils/error-response.js";
 
 const uuidParamSchema = z.string().uuid("Invalid ID format");
 
@@ -68,15 +69,11 @@ export function createTaskRoutes(options: TaskRouteOptions): Hono {
     const taskId = c.req.param("taskId");
 
     if (!taskId || !uuidParamSchema.safeParse(taskId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid task ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid task ID",
+      });
     }
 
     const task = await TaskService.getTask(db, {
@@ -93,31 +90,23 @@ export function createTaskRoutes(options: TaskRouteOptions): Hono {
     const taskId = c.req.param("taskId");
 
     if (!taskId || !uuidParamSchema.safeParse(taskId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid task ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid task ID",
+      });
     }
 
     const body = await c.req.json().catch(() => ({}));
     const parsed = updateTaskSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid update payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid update payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const task = await TaskService.updateTask(db, {
@@ -139,31 +128,23 @@ export function createTaskRoutes(options: TaskRouteOptions): Hono {
     const taskId = c.req.param("taskId");
 
     if (!taskId || !uuidParamSchema.safeParse(taskId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid task ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid task ID",
+      });
     }
 
     const body = await c.req.json().catch(() => ({}));
     const parsed = moveTaskSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid move payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid move payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const task = await TaskService.moveTask(db, {
@@ -184,15 +165,11 @@ export function createTaskRoutes(options: TaskRouteOptions): Hono {
     const taskId = c.req.param("taskId");
 
     if (!taskId || !uuidParamSchema.safeParse(taskId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid task ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid task ID",
+      });
     }
 
     const task = await TaskService.archiveTask(db, {
@@ -209,15 +186,11 @@ export function createTaskRoutes(options: TaskRouteOptions): Hono {
     const taskId = c.req.param("taskId");
 
     if (!taskId || !uuidParamSchema.safeParse(taskId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid task ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid task ID",
+      });
     }
 
     const task = await TaskService.restoreTask(db, {
@@ -234,45 +207,33 @@ export function createTaskRoutes(options: TaskRouteOptions): Hono {
     const taskId = c.req.param("taskId");
 
     if (!taskId || !uuidParamSchema.safeParse(taskId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid task ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid task ID",
+      });
     }
 
     const rawKey = c.req.header("Idempotency-Key");
     const idempotencyKey = rawKey?.trim();
     if (!idempotencyKey || idempotencyKey.length === 0 || idempotencyKey.length > 128) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Valid Idempotency-Key header is required (1-128 characters)",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Valid Idempotency-Key header is required (1-128 characters)",
+      });
     }
 
     const body = await c.req.json().catch(() => ({}));
     const parsed = createCommentSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid comment payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid comment payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const result = await CommentService.createComment(db, {
@@ -292,15 +253,11 @@ export function createTaskRoutes(options: TaskRouteOptions): Hono {
     const taskId = c.req.param("taskId");
 
     if (!taskId || !uuidParamSchema.safeParse(taskId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid task ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid task ID",
+      });
     }
 
     const commentsList = await CommentService.listComments(db, {

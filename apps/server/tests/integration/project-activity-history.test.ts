@@ -51,6 +51,7 @@ describe("Project Activity History API (Integration - Milestone 7.5)", () => {
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       rateLimit: { enabled: false },
     });
   });
@@ -616,8 +617,20 @@ describe("Project Activity History API (Integration - Milestone 7.5)", () => {
       expect(nonExistentData.error.code).toBe("NOT_FOUND");
       expect(nonExistentData.error.message).toBe("Project not found");
 
-      // Responses are identical, concealing existence
-      expect(crossData).toEqual(nonExistentData);
+      // Responses are identical, concealing existence (apart from per-request ID)
+      expect(crossRes.headers.get("X-Request-Id")).toBe(
+        crossData.error.requestId
+      );
+      expect(nonExistentRes.headers.get("X-Request-Id")).toBe(
+        nonExistentData.error.requestId
+      );
+      expect({
+        ...crossData,
+        error: { ...crossData.error, requestId: "normalized" },
+      }).toEqual({
+        ...nonExistentData,
+        error: { ...nonExistentData.error, requestId: "normalized" },
+      });
     });
   });
 

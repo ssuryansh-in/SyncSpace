@@ -49,6 +49,7 @@ describe("Tasks Management, Editing, Movement & Lifecycle (Integration - Milesto
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       rateLimit: { enabled: false },
     });
   });

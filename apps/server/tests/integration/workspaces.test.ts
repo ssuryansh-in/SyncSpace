@@ -43,6 +43,7 @@ describe("Workspace and Membership Management (Integration)", () => {
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       rateLimit: { enabled: false },
     });
   });
@@ -520,6 +521,7 @@ describe("Workspace and Membership Management (Integration)", () => {
         config: testEnv,
         auth: testAuth,
         db: testDb,
+        csrf: { enabled: false },
         rateLimit: { enabled: true, windowMs: 60_000, max: 3 },
       });
 

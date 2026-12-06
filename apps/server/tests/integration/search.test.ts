@@ -44,6 +44,7 @@ describe("Project Full-Text Search API (Integration - M9)", () => {
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       rateLimit: { enabled: false },
     });
   });
@@ -400,8 +401,10 @@ describe("Project Full-Text Search API (Integration - M9)", () => {
       error: {
         code: "NOT_FOUND",
         message: "Project not found",
+        requestId: expect.any(String),
       },
     });
+    expect(crossRes.headers.get("X-Request-Id")).toBe(crossBody.error.requestId);
 
     // 8b. Cross-workspace whitespace query also returns 404 (not 200 empty)
     const crossWhitespaceRes = await app.request(`/api/projects/${projectA.id}/search?q=%20%20%20`, {
@@ -409,13 +412,23 @@ describe("Project Full-Text Search API (Integration - M9)", () => {
     });
     expect(crossWhitespaceRes.status).toBe(404);
 
-    // 8c. Non-existent project UUID returns identical 404 body
+    // 8c. Non-existent project UUID returns identical 404 body apart from requestId
     const missingProjRes = await app.request(
       `/api/projects/99999999-9999-4999-8999-999999999999/search?q=confidential`,
       { headers: { Cookie: ownerA.cookie } }
     );
     expect(missingProjRes.status).toBe(404);
-    expect(await missingProjRes.json()).toEqual(crossBody);
+    const missingBody = await missingProjRes.json();
+    expect(missingProjRes.headers.get("X-Request-Id")).toBe(
+      missingBody.error.requestId
+    );
+    expect({
+      ...missingBody,
+      error: { ...missingBody.error, requestId: "normalized" },
+    }).toEqual({
+      ...crossBody,
+      error: { ...crossBody.error, requestId: "normalized" },
+    });
   });
 
   it("10. paginates results and reports exact total even when offset exceeds result count", async () => {
@@ -595,6 +608,7 @@ describe("Project Full-Text Search API (Integration - M9)", () => {
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       // Default search limiter enabled (30 requests / 60,000 ms)
     });
 
@@ -645,8 +659,12 @@ describe("Project Full-Text Search API (Integration - M9)", () => {
       error: {
         code: "RATE_LIMITED",
         message: "Too many search requests. Please try again later.",
+        requestId: expect.any(String),
       },
     });
+    expect(throttledRes.headers.get("X-Request-Id")).toBe(
+      throttledBody.error.requestId
+    );
 
     // User B remains unaffected by User A's rate limit
     const userBRes = await rateLimitedApp.request(`/api/projects/${project.id}/search?q=test`, {

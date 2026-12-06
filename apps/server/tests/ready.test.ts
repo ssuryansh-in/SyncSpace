@@ -35,8 +35,10 @@ describe("GET /ready endpoint", () => {
       error: {
         code: "SERVICE_UNAVAILABLE",
         message: "Database unreachable",
+        requestId: expect.any(String),
       },
     });
+    expect(res.headers.get("X-Request-Id")).toBe(data.error.requestId);
   });
 
   it("returns 503 when server is in the process of shutting down", async () => {
@@ -53,8 +55,10 @@ describe("GET /ready endpoint", () => {
       error: {
         code: "SERVICE_UNAVAILABLE",
         message: "Server is shutting down",
+        requestId: expect.any(String),
       },
     });
+    expect(res.headers.get("X-Request-Id")).toBe(data.error.requestId);
   });
 
   it("does not leak error details or connection strings on failure", async () => {

@@ -13,6 +13,7 @@ import {
   SEARCH_MAX_QUERY_LENGTH,
 } from "../services/search.js";
 import { TaskService } from "../services/task.js";
+import { sendErrorResponse } from "../utils/error-response.js";
 
 const uuidParamSchema = z.string().uuid("Invalid ID format");
 
@@ -157,15 +158,11 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     const projectId = c.req.param("projectId");
 
     if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project ID",
+      });
     }
 
     const project = await ProjectService.getProject(db, {
@@ -174,15 +171,11 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     });
 
     if (!project) {
-      return c.json(
-        {
-          error: {
-            code: "NOT_FOUND",
-            message: "Project not found",
-          },
-        },
-        404
-      );
+      return sendErrorResponse(c, {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Project not found",
+      });
     }
 
     return c.json({ project });
@@ -194,15 +187,11 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     const projectId = c.req.param("projectId");
 
     if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project ID",
+      });
     }
 
     const board = await ProjectService.getBoard(db, {
@@ -211,15 +200,11 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     });
 
     if (!board) {
-      return c.json(
-        {
-          error: {
-            code: "NOT_FOUND",
-            message: "Project not found",
-          },
-        },
-        404
-      );
+      return sendErrorResponse(c, {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Project not found",
+      });
     }
 
     return c.json(board);
@@ -231,31 +216,23 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     const projectId = c.req.param("projectId");
 
     if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project ID",
+      });
     }
 
     const parsedQuery = changesQuerySchema.safeParse(c.req.query());
     if (!parsedQuery.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message:
-              "Invalid query parameters: " +
-              parsedQuery.error.issues.map((i) => i.message).join(", "),
-            details: parsedQuery.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message:
+          "Invalid query parameters: " +
+          parsedQuery.error.issues.map((i) => i.message).join(", "),
+        details: parsedQuery.error.flatten(),
+      });
     }
 
     const result = await EventService.getProjectChanges(db, {
@@ -274,31 +251,23 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     const projectId = c.req.param("projectId");
 
     if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project ID",
+      });
     }
 
     const parsedQuery = eventsQuerySchema.safeParse(c.req.query());
     if (!parsedQuery.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message:
-              "Invalid query parameters: " +
-              parsedQuery.error.issues.map((i) => i.message).join(", "),
-            details: parsedQuery.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message:
+          "Invalid query parameters: " +
+          parsedQuery.error.issues.map((i) => i.message).join(", "),
+        details: parsedQuery.error.flatten(),
+      });
     }
 
     const result = await EventService.getProjectEvents(db, {
@@ -317,31 +286,23 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     const projectId = c.req.param("projectId");
 
     if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project ID",
+      });
     }
 
     const parsedQuery = searchQuerySchema.safeParse(c.req.query());
     if (!parsedQuery.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message:
-              "Invalid query parameters: " +
-              parsedQuery.error.issues.map((i) => i.message).join(", "),
-            details: parsedQuery.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message:
+          "Invalid query parameters: " +
+          parsedQuery.error.issues.map((i) => i.message).join(", "),
+        details: parsedQuery.error.flatten(),
+      });
     }
 
     const result = await SearchService.searchProjectTasks(db, {
@@ -361,31 +322,23 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     const projectId = c.req.param("projectId");
 
     if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project ID",
+      });
     }
 
     const body = await c.req.json().catch(() => ({}));
     const parsed = updateProjectSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const project = await ProjectService.renameProject(db, {
@@ -403,15 +356,11 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     const projectId = c.req.param("projectId");
 
     if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project ID",
+      });
     }
 
     const project = await ProjectService.archiveProject(db, {
@@ -428,15 +377,11 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     const projectId = c.req.param("projectId");
 
     if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project ID",
+      });
     }
 
     const project = await ProjectService.restoreProject(db, {
@@ -453,45 +398,33 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     const projectId = c.req.param("projectId");
 
     if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project ID",
+      });
     }
 
     const rawKey = c.req.header("Idempotency-Key");
     const idempotencyKey = rawKey?.trim();
     if (!idempotencyKey || idempotencyKey.length === 0 || idempotencyKey.length > 128) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Valid Idempotency-Key header is required (1-128 characters)",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Valid Idempotency-Key header is required (1-128 characters)",
+      });
     }
 
     const body = await c.req.json().catch(() => ({}));
     const parsed = createTaskSchema.safeParse(body);
 
     if (!parsed.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid task payload",
-            details: parsed.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid task payload",
+        details: parsed.error.flatten(),
+      });
     }
 
     const result = await TaskService.createTask(db, {
@@ -515,29 +448,21 @@ export function createProjectRoutes(options: ProjectRouteOptions): Hono {
     const projectId = c.req.param("projectId");
 
     if (!projectId || !uuidParamSchema.safeParse(projectId).success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid project ID",
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid project ID",
+      });
     }
 
     const parsedQuery = listTasksQuerySchema.safeParse(c.req.query());
     if (!parsedQuery.success) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: "Invalid query parameter",
-            details: parsedQuery.error.flatten(),
-          },
-        },
-        400
-      );
+      return sendErrorResponse(c, {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid query parameter",
+        details: parsedQuery.error.flatten(),
+      });
     }
 
     const tasks = await TaskService.listTasks(db, {

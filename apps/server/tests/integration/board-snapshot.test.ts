@@ -48,6 +48,7 @@ describe("Consistent Board Snapshot API (Integration - Milestone 7.4-2)", () => 
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       rateLimit: { enabled: false },
     });
   });
@@ -464,8 +465,12 @@ describe("Consistent Board Snapshot API (Integration - Milestone 7.4-2)", () => 
         error: {
           code: "NOT_FOUND",
           message: "Project not found",
+          requestId: expect.any(String),
         },
       });
+      expect(nonExistentRes.headers.get("X-Request-Id")).toBe(
+        nonExistentData.error.requestId
+      );
 
       // 2. Existing project accessed by non-member
       const nonMemberRes = await app.request(`/api/projects/${project.id}/board`, {
@@ -478,11 +483,21 @@ describe("Consistent Board Snapshot API (Integration - Milestone 7.4-2)", () => 
         error: {
           code: "NOT_FOUND",
           message: "Project not found",
+          requestId: expect.any(String),
         },
       });
+      expect(nonMemberRes.headers.get("X-Request-Id")).toBe(
+        nonMemberData.error.requestId
+      );
 
-      // Confirm both responses are completely identical to prevent information leakage
-      expect(nonExistentData).toEqual(nonMemberData);
+      // Confirm both responses are completely identical apart from per-request ID
+      expect({
+        ...nonExistentData,
+        error: { ...nonExistentData.error, requestId: "normalized" },
+      }).toEqual({
+        ...nonMemberData,
+        error: { ...nonMemberData.error, requestId: "normalized" },
+      });
     });
   });
 

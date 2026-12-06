@@ -51,6 +51,7 @@ describe("Comment Lifecycle Events (Integration - Milestone 7.3-2)", () => {
       config: testEnv,
       auth: testAuth,
       db: testDb,
+      csrf: { enabled: false },
       rateLimit: { enabled: false },
     });
   });
