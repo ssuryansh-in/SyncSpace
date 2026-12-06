@@ -1574,5 +1574,162 @@ describe("Task Comments Management & Idempotency (Integration - Milestone 6.3)",
       expect(records).toHaveLength(1);
     });
   });
+
+  describe("Comment Mutation Rate Limiting (M10 Stage 4)", () => {
+    it("enforces per-user 429 RATE_LIMITED with Retry-After and requestId on POST and DELETE comment routes", async () => {
+      const rateLimitedApp = createApp({
+        config: testEnv,
+        auth: testAuth,
+        db: testDb,
+        csrf: { enabled: false },
+        commentRateLimit: { max: 2, windowMs: 60_000 },
+      });
+
+      const userA = await createAndLoginUser("Comment RL A", "comm-rl-a@example.com");
+      const userB = await createAndLoginUser("Comment RL B", "comm-rl-b@example.com");
+
+      const wsRes = await rateLimitedApp.request("/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: userA.cookie },
+        body: JSON.stringify({ name: "Comment RL Workspace" }),
+      });
+      expect(wsRes.status).toBe(201);
+      const { workspace } = await wsRes.json();
+
+      const addMemberRes = await rateLimitedApp.request(`/api/workspaces/${workspace.id}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: userA.cookie },
+        body: JSON.stringify({ email: "comm-rl-b@example.com", role: "member" }),
+      });
+      expect(addMemberRes.status).toBe(200);
+
+      const projRes = await rateLimitedApp.request(`/api/workspaces/${workspace.id}/projects`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: userA.cookie },
+        body: JSON.stringify({ name: "Comment RL Project" }),
+      });
+      expect(projRes.status).toBe(201);
+      const { project, columns } = await projRes.json();
+
+      const taskRes = await rateLimitedApp.request(`/api/projects/${project.id}/tasks`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: userA.cookie,
+          "Idempotency-Key": "comm-rl-seed-task",
+        },
+        body: JSON.stringify({ title: "Rate Limited Task", columnId: columns[0].id }),
+      });
+      expect(taskRes.status).toBe(201);
+      const { task } = await taskRes.json();
+
+      // User A creates 2 comments -> both succeed (201)
+      const create1 = await rateLimitedApp.request(`/api/tasks/${task.id}/comments`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: userA.cookie,
+          "Idempotency-Key": "comm-rl-create-1",
+        },
+        body: JSON.stringify({ body: "Comment 1" }),
+      });
+      expect(create1.status).toBe(201);
+      const { comment: comment1 } = await create1.json();
+
+      const create2 = await rateLimitedApp.request(`/api/tasks/${task.id}/comments`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: userA.cookie,
+          "Idempotency-Key": "comm-rl-create-2",
+        },
+        body: JSON.stringify({ body: "Comment 2" }),
+      });
+      expect(create2.status).toBe(201);
+      const { comment: comment2 } = await create2.json();
+
+      // User A's 3rd comment creation hits 429 RATE_LIMITED with Retry-After + requestId
+      const throttledCreate = await rateLimitedApp.request(`/api/tasks/${task.id}/comments`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: userA.cookie,
+          "Idempotency-Key": "comm-rl-create-3",
+        },
+        body: JSON.stringify({ body: "Comment 3 (throttled)" }),
+      });
+      expect(throttledCreate.status).toBe(429);
+      const createRetryAfter = Number(throttledCreate.headers.get("Retry-After"));
+      expect(Number.isInteger(createRetryAfter)).toBe(true);
+      expect(createRetryAfter).toBeGreaterThanOrEqual(1);
+      expect(createRetryAfter).toBeLessThanOrEqual(60);
+
+      const throttledCreateBody = await throttledCreate.json();
+      expect(throttledCreateBody).toEqual({
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many comment requests. Please try again later.",
+          requestId: expect.any(String),
+        },
+      });
+      expect(throttledCreate.headers.get("X-Request-Id")).toBe(
+        throttledCreateBody.error.requestId
+      );
+
+      // User A can still list comments via GET even while POST is throttled
+      const listRes = await rateLimitedApp.request(`/api/tasks/${task.id}/comments`, {
+        headers: { Cookie: userA.cookie },
+      });
+      expect(listRes.status).toBe(200);
+
+      // Second workspace member (User B) can still create comments independently
+      const userBCreate = await rateLimitedApp.request(`/api/tasks/${task.id}/comments`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: userB.cookie,
+          "Idempotency-Key": "comm-rl-userb-1",
+        },
+        body: JSON.stringify({ body: "User B comment" }),
+      });
+      expect(userBCreate.status).toBe(201);
+      const { comment: commentB } = await userBCreate.json();
+
+      // DELETE /api/comments/:commentId also enforces per-user limit (max: 2)
+      const del1 = await rateLimitedApp.request(`/api/comments/${comment1.id}`, {
+        method: "DELETE",
+        headers: { Cookie: userA.cookie },
+      });
+      expect(del1.status).toBe(200);
+
+      const del2 = await rateLimitedApp.request(`/api/comments/${comment2.id}`, {
+        method: "DELETE",
+        headers: { Cookie: userA.cookie },
+      });
+      expect(del2.status).toBe(200);
+
+      const throttledDel = await rateLimitedApp.request(`/api/comments/${commentB.id}`, {
+        method: "DELETE",
+        headers: { Cookie: userA.cookie },
+      });
+      expect(throttledDel.status).toBe(429);
+      const delRetryAfter = Number(throttledDel.headers.get("Retry-After"));
+      expect(Number.isInteger(delRetryAfter)).toBe(true);
+      expect(delRetryAfter).toBeGreaterThanOrEqual(1);
+      expect(delRetryAfter).toBeLessThanOrEqual(60);
+
+      const throttledDelBody = await throttledDel.json();
+      expect(throttledDelBody).toEqual({
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many comment requests. Please try again later.",
+          requestId: expect.any(String),
+        },
+      });
+      expect(throttledDel.headers.get("X-Request-Id")).toBe(
+        throttledDelBody.error.requestId
+      );
+    });
+  });
 });
 

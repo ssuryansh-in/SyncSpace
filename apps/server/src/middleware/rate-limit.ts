@@ -16,7 +16,7 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
   const windowMs = options.windowMs ?? 60_000;
   const max = options.max ?? 10;
   const enabled = options.enabled ?? true;
-  const message = options.message ?? "Too many member addition attempts. Please try again later.";
+  const message = options.message ?? "Too many requests. Please try again later.";
   const hits = new Map<string, number[]>();
 
   return async function rateLimiter(c: Context, next: Next) {
@@ -44,6 +44,15 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
     const recent = timestamps.filter((t) => now - t < windowMs);
 
     if (recent.length >= max) {
+      const oldestTimestamp = recent[0] ?? now;
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((windowMs - (now - oldestTimestamp)) / 1000)
+      );
+      if (typeof c.header === "function") {
+        c.header("Retry-After", String(retryAfterSeconds));
+      }
+
       return sendErrorResponse(c, {
         status: 429,
         code: "RATE_LIMITED",

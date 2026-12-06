@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Database } from "../db/index.js";
 import type { Auth } from "../auth/index.js";
 import { createRequireAuth } from "../middleware/auth.js";
+import { createRateLimiter } from "../middleware/rate-limit.js";
 import { TaskService } from "../services/task.js";
 import { CommentService } from "../services/comment.js";
 import { sendErrorResponse } from "../utils/error-response.js";
@@ -50,6 +51,11 @@ const moveTaskSchema = z.object({
 export interface TaskRouteOptions {
   db: Database;
   auth: Auth;
+  commentRateLimit?: {
+    enabled?: boolean | undefined;
+    windowMs?: number | undefined;
+    max?: number | undefined;
+  } | undefined;
 }
 
 /**
@@ -62,6 +68,14 @@ export function createTaskRoutes(options: TaskRouteOptions): Hono {
 
   // Protect all task routes with session authentication
   router.use("*", createRequireAuth(options.auth));
+
+  // Per-user sliding-window rate limiter for comment mutations
+  const commentRateLimiter = createRateLimiter({
+    enabled: options.commentRateLimit?.enabled ?? true,
+    windowMs: options.commentRateLimit?.windowMs ?? 60_000,
+    max: options.commentRateLimit?.max ?? 30,
+    message: "Too many comment requests. Please try again later.",
+  });
 
   // 1. GET /api/tasks/:taskId - Retrieve task details
   router.get("/:taskId", async (c) => {
@@ -202,7 +216,7 @@ export function createTaskRoutes(options: TaskRouteOptions): Hono {
   });
 
   // 6. POST /api/tasks/:taskId/comments - Create comment on task
-  router.post("/:taskId/comments", async (c) => {
+  router.post("/:taskId/comments", commentRateLimiter, async (c) => {
     const user = c.get("user");
     const taskId = c.req.param("taskId");
 

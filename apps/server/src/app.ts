@@ -43,6 +43,11 @@ export interface AppOptions {
     windowMs?: number | undefined;
     max?: number | undefined;
   } | undefined;
+  commentRateLimit?: {
+    enabled?: boolean | undefined;
+    windowMs?: number | undefined;
+    max?: number | undefined;
+  } | undefined;
 }
 
 /**
@@ -149,11 +154,16 @@ export function createApp(options: AppOptions = {}): Hono {
         (options.rateLimit?.enabled === false ? { enabled: false } : undefined),
     })
   );
+  const commentRateLimitConfig =
+    options.commentRateLimit ??
+    (options.rateLimit?.enabled === false ? { enabled: false } : undefined);
+
   app.route(
     "/api/tasks",
     createTaskRoutes({
       db: targetDb,
       auth: authInstance,
+      commentRateLimit: commentRateLimitConfig,
     })
   );
   app.route(
@@ -161,6 +171,7 @@ export function createApp(options: AppOptions = {}): Hono {
     createCommentRoutes({
       db: targetDb,
       auth: authInstance,
+      commentRateLimit: commentRateLimitConfig,
     })
   );
   app.route("/health", healthRoute);

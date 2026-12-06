@@ -81,6 +81,7 @@ export function createWorkspaceRoutes(options: WorkspaceRouteOptions): Hono {
     enabled: options.rateLimit?.enabled ?? true,
     windowMs: options.rateLimit?.windowMs ?? 60_000,
     max: options.rateLimit?.max ?? 10,
+    message: "Too many member addition attempts. Please try again later.",
   });
 
   // 1. POST /api/workspaces - Create workspace

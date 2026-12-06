@@ -94,7 +94,7 @@ describe("Workspace Permissions & AppError Unit Tests", () => {
         data: {
           error: {
             code: "RATE_LIMITED",
-            message: "Too many member addition attempts. Please try again later.",
+            message: "Too many requests. Please try again later.",
           },
         },
         status: 429,
