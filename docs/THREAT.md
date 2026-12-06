@@ -53,10 +53,11 @@ flowchart LR
 ### 2.3 Cross-Site Request Forgery (CSRF)
 - **Threat:** A malicious third-party website tricks an authenticated user's browser into submitting state-changing HTTP requests (e.g., deleting comments or creating tasks) using ambient session cookies.
 - **Impact:** Unauthorized state mutations performed on behalf of legitimate users.
-- **Required Protections:**
-  - Use secure, `HttpOnly` cookies with `SameSite=Lax` (or `Strict`) in production.
-  - Validate the `Origin` header on all mutation requests.
-  - Require anti-CSRF synchronizer tokens or double-submit cookies on all state-changing endpoints.
+- **Implemented Protections (4-Layer Defense):**
+  - Better Auth session cookies configured with `HttpOnly`, `SameSite=Lax`, and production `Secure` (`useSecureCookies: true` when `NODE_ENV === "production"`).
+  - Browser Fetch Metadata check (`Sec-Fetch-Site` restricted to `same-origin`, `same-site`, or `none`) on non-safe `/api/*` app mutations (`src/middleware/csrf.ts`).
+  - Strict RFC 6454 `Origin` allowlist validation (`src/utils/origin.ts`, `ALLOWED_ORIGINS` requiring `https://` in production) across `/api/*` app mutations, Better Auth (`disableOriginCheck: false` with normalized `trustedOrigins`), and WebSocket `/api/ws` upgrades.
+  - Mandatory custom non-simple header `X-SyncSpace-CSRF: 1` on non-safe `/api/*` app routes (preventing simple form/CORS requests and enforcing browser preflight against strict allowlist CORS with `credentials: true` and zero wildcard/untrusted reflection), with a startup guard blocking `csrf: { enabled: false }` in production. *(SyncSpace v1 intentionally uses this 4-layer defense rather than separate synchronizer tokens or double-submit cookies; `/api/auth/*` relies on Better Auth's built-in origin checks.)*
 
 ---
 
@@ -101,12 +102,14 @@ flowchart LR
 
 ---
 
-### 2.8 Brute Force & Credential Enumeration
-- **Threat:** Attackers execute credential stuffing against login routes or probe member invitation endpoints to enumerate registered user emails.
-- **Impact:** Account takeover and user privacy violation.
+### 2.8 Brute Force, Credential Enumeration & Mutation/Search Abuse
+- **Threat:** Attackers execute credential stuffing against login routes, probe member invitation endpoints to enumerate registered user emails, or flood expensive search or comment endpoints.
+- **Impact:** Account takeover, user privacy violation, and service/board degradation.
 - **Required Protections:**
   - Argon2id password hashing via Better Auth.
-  - Rate limiting on authentication routes and member invitation endpoints.
+  - Better Auth built-in in-memory rate limiting on `/api/auth/*` endpoints (`src/auth/index.ts`, `100 req / 10s`).
+  - Per-user sliding-window rate limiting (`src/middleware/rate-limit.ts`) returning `429 RATE_LIMITED` (`error.requestId`) and integer `Retry-After` headers on workspace member invitation (`10 req / 60s`), project full-text search (`30 req / 60s`), and comment mutations (`POST /api/tasks/:taskId/comments` and `DELETE /api/comments/:commentId` at `30 req / 60s` each; `GET /api/tasks/:taskId/comments` unthrottled).
+  - Both v1 limiters are explicitly in-memory and per-process (not distributed).
   - The member invitation endpoint (`POST /api/workspaces/:id/members`) returns a generic response that does not disclose whether the email is already registered or already belongs to the workspace.
 
 ---
@@ -124,8 +127,8 @@ flowchart LR
 ### 2.10 Information Disclosure in Logs & Error Envelopes
 - **Threat:** Application logs or error responses expose database connection strings, passwords, session tokens, stack traces, or deleted comment contents.
 - **Impact:** Credential leakage and violation of user privacy.
-- **Required Protections:**
-  - Structured JSON logging with automated redaction of sensitive headers, passwords, cookies, and tokens.
-  - Standardized error envelope (`code`, `message`, `details`, `requestId`); stack traces and raw SQL errors are stripped in non-development environments.
+- **Implemented Protections:**
+  - Zero-dependency structured JSON access and error logging (`src/utils/logger.ts`, `src/middleware/request-logger.ts`) that omits URL query strings from `path` and recursively redacts sensitive keys (`cookie`, `setcookie`, `authorization`, `password`, `passwd`, `secret`, `token`, `sessiontoken`, `apikey`, `resendapikey`, `betterauthsecret`, `databaseurl`, `testdatabaseurl`, `commentbody`), `postgres(ql)://user:pass@` credential URLs, and `Bearer` tokens (with cycle detection and depth truncation).
+  - Standardized JSON error envelopes (`{ error: { code, message, details?, requestId } }`) emitted via `sendErrorResponse` (`src/utils/error-response.ts`), echoing validated/generated `X-Request-Id` on responses while stripping stack traces and raw SQL/internal error details from unhandled `500` responses (`app.onError` logs sanitized metadata via `logger.error`).
   - Comment event payloads (`comment.created`, `comment.deleted`) contain IDs and metadata only—**never** comment bodies.
 

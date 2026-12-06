@@ -321,3 +321,35 @@ Milestone M8.4.2 validated the end-to-end WebSocket realtime pipeline against a 
    - **Qualification (`REVOC-02`):** The test verifies point-in-time pre-dispatch authorization and subsequent delivery blocking after membership deletion. Because deletion in Ordering B executed directly against PostgreSQL after the initial event completed `dispatchSingleEvent`, it did not verify the asynchronous membership-notification race (`MembershipConsumerService` / `membership_changes`) against an in-flight network send. Authorization and network delivery remain non-atomic (see Open Question 5).
 4. **RESIL-02 Qualification (Active-Drain Coalescing):**
    - **Qualification (`RESIL-02`):** Active-drain coalescing was verified through `activeDrain`, `pendingDrain`, and contiguous event delivery (`[1, 2, 3]` without duplicates). The exact follow-up `executeDrain` invocation count was not directly instrumented or counted.
+
+---
+
+## 13. Browser-Readiness, Observability, Rate Limiting & Due-Date Filtering (M10 Stages 1–5)
+
+### Context
+Milestone 10 prepared the backend HTTP surface for decoupled browser clients (`apps/web` / Next.js) across strict origin enforcement, HTTP CSRF defense, request observability, comment mutation throttling, and task due-date filtering without altering PostgreSQL consistency guarantees or introducing external infrastructure.
+
+### Architectural Decisions & Trade-offs
+
+1. **Shared RFC 6454 Origin Policy, Strict Allowlist CORS & Cookie Hardening:**
+   - Unified origin normalization and validation in `apps/server/src/utils/origin.ts`, shared across `loadEnv()` (requiring `https://` origins in `NODE_ENV === "production"`), Better Auth `trustedOrigins`, HTTP CORS (`apps/server/src/middleware/cors.ts`), HTTP CSRF (`apps/server/src/middleware/csrf.ts`), and WebSocket `/api/ws` upgrades (`apps/server/src/realtime/origin.ts` re-exports).
+   - Configured Better Auth session cookies explicitly with `HttpOnly`, `SameSite=Lax`, and production `useSecureCookies: true` / `Secure`, and aligned `.env.example` (`BETTER_AUTH_URL=http://localhost:4000`) so `http://localhost:3000` dev web origins remain same-site for `SameSite=Lax` cookies.
+   - Strict CORS reflects only exact single allowlisted normalized origins with `Access-Control-Allow-Credentials: true`, `Vary: Origin`, and exposed `X-Request-Id, Retry-After` headers on `/api/*` (leaving `/health` and `/ready` exempt from CORS headers).
+
+2. **HTTP CSRF Architecture (`X-SyncSpace-CSRF: 1` + `Origin` + `Sec-Fetch-Site`):**
+   - **Decision:** Protect non-safe `/api/*` app mutations via a 4-layer defense (`HttpOnly`/`SameSite=Lax`/production `Secure` cookies + Fetch Metadata `Sec-Fetch-Site` check + strict RFC 6454 `Origin` allowlist + mandatory custom header `X-SyncSpace-CSRF: 1`), paired with a startup guard rejecting `csrf: { enabled: false }` when `NODE_ENV === "production"`. Routes under `/api/auth/*` remain excluded from custom-header enforcement and rely on Better Auth's built-in origin validation (`disableOriginCheck: false` + normalized `trustedOrigins`).
+   - **Rationale over synchronizer / double-submit cookies:** Covers bodyless state-changing routes (such as archive, restore, and delete), forces CORS preflight verification in browsers against the strict origin allowlist, and avoids CSRF token bootstrap endpoints and multi-tab token desynchronization for `apps/web`.
+
+3. **Zero-Dependency Structured JSON Logging & `requestId` Standardization:**
+   - **Decision:** Implemented a zero-dependency structured logger (`apps/server/src/utils/logger.ts`), `createRequestIdMiddleware` (`apps/server/src/middleware/request-id.ts`), `createRequestLoggerMiddleware` (`apps/server/src/middleware/request-logger.ts`), and `sendErrorResponse` (`apps/server/src/utils/error-response.ts`) instead of adding external logging packages (e.g., Pino/Winston) for v1.
+   - **Guarantees:** Enforces `/^[A-Za-z0-9._-]{1,128}$/` on inbound `X-Request-Id` (rejecting CR/LF before trimming) with UUIDv4 fallback, echoes `X-Request-Id` safely even on immutable `Response` instances, propagates `error.requestId` across all SyncSpace application JSON error envelopes, omits query strings from access logs, recursively redacts sensitive keys/Postgres URLs/`Bearer` tokens (with cycle/depth guards), and replaces raw `console.error` in `app.onError` with sanitized `logger.error` output.
+
+4. **Comment Mutation Rate Limiting & `Retry-After`:**
+   - Generalized `createRateLimiter` (`apps/server/src/middleware/rate-limit.ts`) with neutral default messaging and computed positive-integer `Retry-After` headers (preserved on `429` CORS responses), while keeping the explicit member-addition message in `apps/server/src/routes/workspaces.ts`.
+   - Added independent per-user sliding-window limiters (`30 req / 60,000 ms`) on `POST /api/tasks/:taskId/comments` and `DELETE /api/comments/:commentId` while leaving `GET /api/tasks/:taskId/comments` unthrottled.
+   - **Accepted Trade-off:** Retains the approved in-memory, per-process v1 limiter (non-distributed; no Redis introduced per ADR-02).
+
+5. **Task Due-Date Filtering Without New Index or Migration:**
+   - Added `dueBefore`, `dueAfter`, and `hasDueDate` filters on `GET /api/projects/:projectId/tasks` backed by strict Gregorian calendar-date validation (`apps/server/src/utils/date.ts`), and upgraded `dueDate` validation on task create/update so impossible calendar dates (e.g., `2026-02-31`, non-leap `2026-02-29`) reject with `400 VALIDATION_ERROR` before reaching PostgreSQL.
+   - `GET /api/projects/:projectId/board` remains strictly unfiltered so board snapshot hydration stays complete and aligned with `snapshotSeq` / Protocol C catch-up.
+   - **Accepted Trade-off:** No new `due_date` database index or SQL migration was added for v1 because `idx_tasks_board` already leads with `project_id` and active tasks per v1 board are bounded; a partial `(project_id, due_date)` index can be added cleanly later if query plans justify it at larger scale.

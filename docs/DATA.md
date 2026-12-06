@@ -89,7 +89,7 @@ Individual work items on a project board.
 - `assignee_id UUID NULL REFERENCES users(id)`
 - `rank_key TEXT NOT NULL` — *Fractional indexing key for ordering.*
 - `version INTEGER NOT NULL DEFAULT 1` — *Optimistic concurrency version.*
-- `due_date DATE NULL`
+- `due_date DATE NULL` — *Supports inclusive `dueBefore`/`dueAfter` and `hasDueDate` filtering on `GET /api/projects/:projectId/tasks` with Gregorian calendar validation (`src/utils/date.ts`).*
 - `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`
 - `updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`
 - `archived_at TIMESTAMPTZ NULL`
@@ -97,6 +97,7 @@ Individual work items on a project board.
   - `CREATE INDEX idx_tasks_board ON tasks(project_id, column_id, rank_key, id);`
   - `CREATE INDEX idx_tasks_assignee ON tasks(project_id, assignee_id);`
   - `CREATE INDEX idx_tasks_search ON tasks USING gin (to_tsvector('english', title || ' ' || description));` *(expression-based GIN index; no generated `tsv` column)*
+  - *(Note: No dedicated `due_date` index or migration was added in v1/M10; `GET /api/projects/:projectId/tasks` due-date filtering relies on `idx_tasks_board` leading with `project_id` for bounded v1 project boards, to be revisited with a partial `(project_id, due_date)` index only if larger scale warrants it.)*
 
 ### 1.7 `comments`
 Activity comments attached to active tasks.

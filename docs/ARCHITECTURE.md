@@ -16,13 +16,15 @@ flowchart TD
     end
 
     subgraph Backend["Application Server (Persistent Node.js Process)"]
-        Gateway["HTTP & WebSocket Gateway (Fastify or Hono)"]
-        AuthMiddleware["Auth & CSRF Middleware (Better Auth)"]
+        Gateway["HTTP & WebSocket Gateway (Hono)"]
+        HttpPipeline["Request ID, Logger, CORS, CSRF & Rate Limit Middleware"]
+        AuthMiddleware["Route Auth Middleware (Better Auth)"]
         ServiceLayer["Service Layer (Domain Logic & Authorization)"]
         EventLoop["Per-Instance Delivery Loop (Cursor + 1s Polling)"]
         WSManager["WebSocket Connection Manager"]
         
-        Gateway --> AuthMiddleware
+        Gateway --> HttpPipeline
+        HttpPipeline --> AuthMiddleware
         AuthMiddleware --> ServiceLayer
         Gateway --> WSManager
         EventLoop --> WSManager
@@ -55,9 +57,15 @@ flowchart TD
 - **WebSocket State Machine:** Maintains connection status (`connected`, `reconnecting`, `offline`), tracks the latest contiguous applied sequence cursor (`lastAppliedSeq`), buffers out-of-order events, and triggers catch-up requests upon detecting sequence gaps.
 
 ### 2.2 HTTP & WebSocket Server (Node.js Process)
-- **Framework:** Long-running Node.js process using Fastify or Hono.
-- **Boundary Validation:** Enforces Zod schemas on every incoming request body, query parameter, and path variable.
-- **Authentication & CSRF:** Integrates Better Auth. Uses secure, `HttpOnly` session cookies in production. Validates the `Origin` header and enforces CSRF tokens on all cookie-authenticated mutations.
+- **Framework:** Long-running Node.js process using Hono (`@hono/node-server`) hosting HTTP REST endpoints and the WebSocket server.
+- **HTTP Middleware Execution Order (`apps/server/src/app.ts`):**
+  1. **`request-id` (`*`):** Validates inbound `X-Request-Id` against `/^[A-Za-z0-9._-]{1,128}$/` (rejecting CR/LF before trimming) or generates a UUIDv4 (`src/middleware/request-id.ts`). Echoes `X-Request-Id` on every response (including immutable `Response` instances via safe header cloning) and populates `error.requestId` across standardized JSON error envelopes (`src/utils/error-response.ts`, covering `notFound`, `onError`, auth, CORS preflight, CSRF, rate limits, `/ready`, and route validation).
+  2. **`request-logger` (`*`):** Zero-dependency structured JSON access logger (`src/utils/logger.ts`, `src/middleware/request-logger.ts`) emitting `timestamp`, `level`, `requestId`, `operation`, `method`, `path` (query strings excluded), `status`, `durationMs`, `actorId`, `projectId`, `outcome`, and `errorCode`. Recursively redacts sensitive keys (`cookie`, `setcookie`, `authorization`, `password`, `passwd`, `secret`, `token`, `sessiontoken`, `apikey`, `resendapikey`, `betterauthsecret`, `databaseurl`, `testdatabaseurl`, `commentbody`), `postgres(ql)://user:pass@` URLs, and `Bearer` tokens, with cycle detection and depth truncation; unhandled `500` errors log sanitized metadata via `logger.error` while returning generic `"Internal server error"` responses without stack traces or SQL errors.
+  3. **`cors` (`/api/*`, excluding `/health` and `/ready`):** Strict RFC 6454 allowlist CORS (`src/middleware/cors.ts`) backed by shared origin normalization/validation (`src/utils/origin.ts`) and fail-fast `ALLOWED_ORIGINS` validation in `loadEnv()` (requiring `https://` in production). Emits normalized single-origin `Access-Control-Allow-Origin` (no wildcard `*`), `Access-Control-Allow-Credentials: true`, `Vary: Origin`, `Access-Control-Allow-Headers: Content-Type, Idempotency-Key, X-Request-Id, X-SyncSpace-CSRF`, `Access-Control-Expose-Headers: X-Request-Id, Retry-After`, `204` on valid preflights, and `403 FORBIDDEN` on invalid/disallowed preflights.
+  4. **`csrf` (`/api/*`, excluding safe methods `GET`/`HEAD`/`OPTIONS` and `/api/auth/*`):** Enforces browser Fetch Metadata (`Sec-Fetch-Site` in `same-origin`, `same-site`, `none`), strict RFC 6454 `Origin` allowlist validation, and custom non-simple header `X-SyncSpace-CSRF: 1` (`src/middleware/csrf.ts`), backed by a startup guard blocking `csrf: { enabled: false }` in `NODE_ENV === "production"`. Routes under `/api/auth/*` are delegated to Better Auth's built-in origin validation (`disableOriginCheck: false` with normalized `trustedOrigins`).
+- **Authentication & Cookie Hardening:** Integrates Better Auth with `HttpOnly`, `SameSite=Lax`, and production `Secure` (`useSecureCookies: true`) session cookies. Browser security on `/api/*` app mutations relies on this 4-layer defense (`HttpOnly`/`SameSite=Lax`/prod `Secure` cookies + `Sec-Fetch-Site` + strict `Origin` + `X-SyncSpace-CSRF: 1`), without separate synchronizer or double-submit CSRF token endpoints.
+- **Boundary Validation & Task Query Filtering:** Enforces Zod schemas on every request body, query parameter, and path variable, including shared Gregorian calendar-date validation (`src/utils/date.ts`) on task `dueDate` creates/updates and task list filters (`dueBefore`, `dueAfter`, `hasDueDate`) on `GET /api/projects/:projectId/tasks`. `GET /api/projects/:projectId/board` remains strictly unfiltered so snapshot hydration stays aligned with `snapshotSeq` and catch-up sequences.
+- **HTTP Rate Limiting (`src/middleware/rate-limit.ts`):** Per-user (`user:<id>`, fallback `ip:<ip>`) in-memory sliding-window limiters returning `429 RATE_LIMITED` (`error.requestId`) and an integer `Retry-After` header across workspace member addition (`10 req / 60s`), project full-text search (`30 req / 60s`), and comment mutations (`POST /api/tasks/:taskId/comments` and `DELETE /api/comments/:commentId`, `30 req / 60s` each; `GET /api/tasks/:taskId/comments` unthrottled). This v1 limiter is process-local and not distributed across instances.
 - **WebSocket Gateway (`/api/ws`):**
   - **Endpoint & Transport:** Single authenticated WebSocket endpoint mounted at `/api/ws` on the Node.js HTTP server using `ws` (`noServer: true`).
   - **Strict Origin Validation:** Validates the `Origin` header during HTTP upgrade against an explicit allowlist (`ALLOWED_ORIGINS`, defaulting to `http://localhost:3000`). Enforces exact RFC 6454 matching: rejects missing, `null`, credentials, subpaths, queries, fragments, or malformed origins before authentication.
