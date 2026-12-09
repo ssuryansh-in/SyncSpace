@@ -87,7 +87,7 @@ Individual work items on a project board.
 - `description TEXT NOT NULL DEFAULT ''`
 - `created_by UUID NOT NULL REFERENCES users(id)`
 - `assignee_id UUID NULL REFERENCES users(id)`
-- `rank_key TEXT NOT NULL` — *Fractional indexing key for ordering.*
+- `rank_key TEXT COLLATE "C" NOT NULL` — *Byte-order (`COLLATE "C"`) fractional indexing key for deterministic task ordering (`0002_task_rank_key_collation.sql`).*
 - `version INTEGER NOT NULL DEFAULT 1` — *Optimistic concurrency version.*
 - `due_date DATE NULL` — *Supports inclusive `dueBefore`/`dueAfter` and `hasDueDate` filtering on `GET /api/projects/:projectId/tasks` with Gregorian calendar validation (`src/utils/date.ts`).*
 - `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`

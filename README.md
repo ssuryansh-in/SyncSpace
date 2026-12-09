@@ -61,16 +61,17 @@ The project documentation establishes the engineering specifications, architectu
 
 ## 4. Scope and Non-Goals (v1)
 
-### Core Features (P0)
-1. **Workspaces & Roles (Milestone 4 Completed):** Workspace lifecycle (creation, listing, details, name updates), member management with three roles (`Owner`, `Admin`, `Member`), direct email addition with enumeration resistance, rate limiting, atomic ownership transfer, and cross-workspace 404 concealment.
+### Core Features (P0 — Backend Milestones M1–M10 Completed)
+1. **Workspaces & Roles (Milestone 4 Completed):** Workspace lifecycle (creation, listing, details, name updates), member management with three roles (`Owner`, `Admin`, `Member`), direct email addition with enumeration resistance, rate limiting (`10/60s` per user), atomic ownership transfer, and cross-workspace `404` concealment.
 2. **Projects & Kanban Board (Milestone 5 Completed):** Project lifecycle management (creation, listing, details retrieval, board retrieval, rename, archive, restore), four fixed canonical status columns (`Backlog`, `Todo`, `In Progress`, `Done` at positions 0–3) seeded atomically during project creation, workspace-scoped authorization (`Owner` and `Admin` lifecycle management, `Member` creation and view permissions), strict `404 NOT_FOUND` tenant concealment for non-members, and automatic exclusion of archived projects from default workspace listings.
-3. **Tasks & Comments:** Full task lifecycle (create, edit, move, archive, restore), markdown comments with soft deletion, and assignees.
-4. **Optimistic Concurrency:** Task-level `expectedVersion` validation returning `409 VERSION_CONFLICT` upon concurrent conflicting updates.
-5. **Unified Event Log:** Canonical `project_events` table acting as audit history, catch-up feed, and notification source.
-6. **Real-Time Sync & Recovery:** Ephemeral WebSocket updates, PostgreSQL `LISTEN/NOTIFY` waking per-instance dispatchers, 1-second polling fallback, and client sequence catch-up.
-7. **Idempotency:** Mandatory `Idempotency-Key` headers for task and comment creation with duplicate race handling under `READ COMMITTED`.
-8. **Full-Text Search:** PostgreSQL full-text search with generated `tsvector` columns and a GIN index.
-9. **Authentication & Password Recovery:** Better Auth session-based authentication with Argon2id password hashing, mandatory email verification, single-use token lifecycle, revocable sessions, and self-service password recovery with session invalidation upon reset.
+3. **Tasks, Due-Date Filters & Comments (Milestones 6 & 10 Completed):** Full task lifecycle (create, edit, move with `COLLATE "C"` fractional `rank_key`, archive, restore), markdown comments with soft deletion, assignees, and task due-date filtering (`dueBefore`, `dueAfter`, `hasDueDate`) with Gregorian calendar-date validation on `GET /api/projects/:projectId/tasks` (`GET /api/projects/:projectId/board` remains unfiltered for snapshot/event sequence alignment).
+4. **Optimistic Concurrency (Milestone 6 Completed):** Task-level `expectedVersion` validation returning `409 VERSION_CONFLICT` upon concurrent conflicting updates.
+5. **Unified Event Log (Milestone 7 Completed):** Canonical `project_events` table acting as audit history, monotonic per-project sequence catch-up feed, and notification source.
+6. **Real-Time Sync & Recovery (Milestone 8 Completed):** Ephemeral WebSocket updates (`at-least-once` best-effort live fan-out), PostgreSQL `LISTEN/NOTIFY` waking per-instance dispatchers, 1-second polling fallback, bounded outbound buffering, and client sequence catch-up. Authorization, session validity, and membership are rechecked at upgrade, subscribe, and asynchronous revocation (non-atomic with an already-in-flight socket write).
+7. **Idempotency (Milestone 6 Completed):** Mandatory `Idempotency-Key` headers for task and comment creation with duplicate race handling under `READ COMMITTED`.
+8. **Full-Text Search (Milestone 9 Completed):** Project-scoped PostgreSQL full-text search using the expression-based GIN index `idx_tasks_search` on `to_tsvector('english', title || ' ' || description)` and `websearch_to_tsquery` (excluding archived tasks; no generated `tsvector` column), rate-limited at `30/60s` per user.
+9. **Authentication & Password Recovery (Milestone 3 Completed):** Better Auth session-based authentication with Argon2id password hashing, mandatory email verification, single-use token lifecycle, revocable sessions, and self-service password recovery with session invalidation upon reset.
+10. **Browser Readiness, Security Hardening & Observability (Milestone 10 Completed):** Strict RFC 6454 origin allowlist CORS on `/api/*` (excluding `/health` and `/ready`), 4-layer HTTP CSRF protection (`HttpOnly`/`SameSite=Lax`/production `Secure` session cookies, `Sec-Fetch-Site`, strict `Origin` check, and `X-SyncSpace-CSRF: 1` header on non-safe `/api/*` app routes; Better Auth origin checks on `/api/auth/*`), `X-Request-Id` / `error.requestId` propagation, structured JSON logging with sensitive-field redaction, and in-memory per-process sliding-window rate limiting with `Retry-After` headers (including `30/60s` per user on comment creation and deletion; not distributed in v1).
 
 ### Explicit Non-Goals for v1
 - Workspace deletion in normal workflows (reserved for future soft-deletion via `workspaces.deleted_at`).
@@ -92,11 +93,15 @@ The backend application requires the following environment variables:
 | Variable | Description | Example / Default |
 | :--- | :--- | :--- |
 | `NODE_ENV` | Application runtime environment | `development` \| `production` \| `test` |
+| `HOST` | HTTP & WebSocket server bind address | `127.0.0.1` |
 | `PORT` | HTTP & WebSocket server port | `4000` |
 | `DATABASE_URL` | PostgreSQL connection string | `postgres://user:password@localhost:5432/syncspace` |
+| `DB_POOL_MAX` | Maximum PostgreSQL connection pool size (`1`–`100`) | `10` |
+| `TEST_DATABASE_URL` | PostgreSQL connection string for integration tests (`_test` DB on loopback, distinct from `DATABASE_URL`) | `postgres://syncspace:syncspace_dev_password@127.0.0.1:5432/syncspace_test` |
 | `BETTER_AUTH_SECRET` | Secret key used for session signing and crypto | `super-secret-random-key-at-least-32-chars` |
 | `BETTER_AUTH_URL` | Base URL for auth callbacks and session cookies | `http://localhost:4000` |
-| `ALLOWED_ORIGINS` | Comma-separated allowlist for CORS and WebSockets | `http://localhost:3000` |
+| `ALLOWED_ORIGINS` | Comma-separated RFC 6454 origin allowlist for CORS, CSRF, and WebSockets (`https://` required in production) | `http://localhost:3000` |
+| `WS_MAX_CONNECTIONS` | Maximum concurrent WebSocket connections per server instance (`1`–`100000`) | `1000` |
 | `EMAIL_FROM` | Sender address for outgoing system emails | `SyncSpace <noreply@syncspace.dev>` |
 | `RESEND_API_KEY` | Resend API key for production email delivery | `re_...` (optional in dev/test) |
 
@@ -126,13 +131,14 @@ The system baseline requires passing the following criteria under a documented b
 - pnpm (tested on pnpm v12.3.4)
 - Docker Desktop or PostgreSQL 16 (for database and integration tests)
 
-### Database & Migration Pipeline (Milestones 2 & 3)
+### Database & Migration Pipeline
 - **Start PostgreSQL container:** `docker compose up -d`
 - **Stop PostgreSQL container:** `docker compose down`
 - **Generate migrations:** `pnpm --filter @syncspace/server db:generate`
 - **Apply migrations:** `pnpm --filter @syncspace/server db:migrate`
   - `0000_futuristic_brood.sql`: Nine canonical domain tables, CITEXT extension, and core foreign keys.
   - `0001_auth_tables.sql`: Better Auth authentication tables (`sessions`, `accounts`, `verifications`) and `users` extensions (`email_verified`, `image`, `updated_at`).
+  - `0002_task_rank_key_collation.sql`: Sets `COLLATE "C"` on `tasks.rank_key` for deterministic byte-order fractional indexing.
 
 ### Package & Workspace Commands
 - **Install dependencies:** `pnpm install`
